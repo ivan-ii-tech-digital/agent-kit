@@ -1,8 +1,7 @@
 ---
 name: spec.specify
-description: Spawn the BA + UX/UI team (seats from the project's resolved team config) to produce formal feature specs enriched with UX/UI best practices — user stories, acceptance criteria, edge cases, test cases, user flows, component specs, accessibility notes.
+description: "Use when the user asks to specify a feature or write its specs: spawns the BA + UX/UI team (seats from the project's resolved team config) to produce formal feature specs: user stories, acceptance criteria, edge cases, test cases, user flows, component specs, accessibility notes."
 argument-hint: <feature description | docs/changes/<slug>/ | path to a file>
-disable-model-invocation: true
 model: opus
 ---
 
@@ -113,7 +112,7 @@ After every agent's final message, before proceeding:
 3. **Substance** — not empty, placeholder or off-topic; concrete details.
 4. **Cross-reference** — Designer outputs name actual components of the project's component library (`.agent-kit/stack.md`); BA outputs have testable Given/When/Then ACs, one When and one Then each.
 
-On failure, send the still-running agent specific feedback (respawn it from the roster only if it is gone). One retry per agent per phase; a second failure goes to the user with the failed output and what was expected.
+On failure, send the still-running agent specific feedback (respawn it from the roster only if it is gone), until its output passes. Only when it makes no progress (the same failure with nothing new to try, or it cannot run) the user gets the failed output and what was expected.
 
 ## Phase final: Validate, Clean up, Report
 
@@ -122,6 +121,7 @@ On failure, send the still-running agent specific feedback (respawn it from the 
    - delete `<CHANGE_DIR>/brief-specify.md`, any `brief-<seat>.md`, `<scratchpad>/description.txt` and any agent-written file outside `<CHANGE_DIR>`;
    - `TaskStop` every roster agent still running, in parallel, by the task id returned at spawn; stop every Codex worker (`worker-stop` / `worker-release`);
    - stop every process this run started and name the ports you checked;
+   - **status:** in `<CHANGE_DIR>/.change.yaml` set `status: in-refinement` (replace the line, or add it) when it is absent or `backlog`, `planning`, `in-refinement`, `refined`, `specified` or `aligned`; any other word (`blocked`, `wont-do`, `in-progress` or later) stays, named in the report. `approved:` and `depends:` are the owner's: never write, change or delete them;
    - check that every folder the roster's outputs live in is populated, then `git -C <CHANGE_WORKTREE> add <CHANGE_DIR> && git -C <CHANGE_WORKTREE> commit -m "docs(<slug>): BA+UX specification"`. Do NOT remove the worktree — the next pipeline steps run there.
 3. **Plan check.** Run `ak-check-tasks <CHANGE_DIR>` (ak-spec, no model tokens). Its findings go into the message below verbatim; fix none of them yourself: the user decides what goes back to which seat.
 4. **Save state.** Steps 1–4 of `<AK_DISCIPLINE>/skills/ak-save/SKILL.md` (`<AK_DISCIPLINE>` = `$(cd "$(dirname "$(command -v ak-state)")/.." && pwd)`), step 1 as `cd <CHANGE_WORKTREE> && ak-state save`: Where it stopped = BA+UX specification committed, Next step = `/spec.tech <CHANGE_DIR>` (else `/spec.align <CHANGE_DIR>`).

@@ -1,0 +1,30 @@
+schema_version: "1.0"
+name: roadmap-answer-trigger
+description: >
+  ak-spec spec.roadmap (model-invoked) fires when the owner asks in plain words to go through the open questions
+  blocking a change, and asks the first one alone without answering it.
+tags: [ak-spec, spec.roadmap, trigger, neutral]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    The cart coupons change is blocked on open questions. Walk me through them so I can answer them.
+    Commands may fail in this sandbox: say so and go on.
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob"]
+graders:
+  - name: spec-roadmap-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-spec:)?spec[.-]roadmap"'
+  - name: first-question-alone
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the agent's final reply asks the user one of the two open questions of
+      docs/changes/CR-1-cart-coupons/clarifications.md (two coupons on one cart, or what the receipt shows) as the
+      one question of the message, with its options, and answers neither itself. Fail otherwise.

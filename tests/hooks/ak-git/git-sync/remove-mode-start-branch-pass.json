@@ -1,0 +1,29 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--remove also deletes the removed worktree's unused start branch worktree-<folder> (a session that switched to its own branch left it) when it is landed, never forced; one with commits not in the default branch, or checked out in another worktree, stays with the reason (exit 1); one the worktree is still on is deleted only when named by --branch; a worktree without such a branch changes nothing more (setup runs each and checks the refs; the hook run afterwards is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b worktree-bridge-cse_1 {{PROJ}}/.claude/worktrees/bridge-cse_1 main && git -C {{PROJ}}/.claude/worktrees/bridge-cse_1 switch -q -c feat/p",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/bridge-cse_1 --branch feat/p); rc=$?; echo \"$o\"; test $rc = 0 && echo \"$o\" | grep -q 'deleted branch feat/p' && echo \"$o\" | grep -q 'deleted start branch worktree-bridge-cse_1' && test ! -e {{PROJ}}/.claude/worktrees/bridge-cse_1 && ! git -C {{PROJ}} rev-parse -q --verify refs/heads/worktree-bridge-cse_1",
+    "git -C {{PROJ}} worktree add -q -b worktree-bridge-cse_2 {{PROJ}}/.claude/worktrees/bridge-cse_2 main && echo q > {{PROJ}}/.claude/worktrees/bridge-cse_2/q && git -C {{PROJ}}/.claude/worktrees/bridge-cse_2 add q && git -C {{PROJ}}/.claude/worktrees/bridge-cse_2 -c user.name=t -c user.email=t@t commit -q -m own && git -C {{PROJ}}/.claude/worktrees/bridge-cse_2 switch -q -c feat/q && git -C {{PROJ}}/.claude/worktrees/bridge-cse_2 push -q -u origin feat/q",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/bridge-cse_2 --branch feat/q); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'branch worktree-bridge-cse_2: ' && test ! -e {{PROJ}}/.claude/worktrees/bridge-cse_2 && git -C {{PROJ}} rev-parse -q --verify refs/heads/worktree-bridge-cse_2",
+    "git -C {{PROJ}} worktree add -q -b worktree-bridge-cse_3 {{PROJ}}/.claude/worktrees/bridge-cse_3 main",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/bridge-cse_3); rc=$?; echo \"$o\"; test $rc = 0 && test ! -e {{PROJ}}/.claude/worktrees/bridge-cse_3 && git -C {{PROJ}} rev-parse -q --verify refs/heads/worktree-bridge-cse_3",
+    "git -C {{PROJ}} worktree add -q -b worktree-bridge-cse_4 {{PROJ}}/.claude/worktrees/bridge-cse_4 main && git -C {{PROJ}}/.claude/worktrees/bridge-cse_4 switch -q -c feat/s && git -C {{PROJ}} worktree add -q {{PROJ}}/.claude/worktrees/other worktree-bridge-cse_4",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/bridge-cse_4 --branch feat/s); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'branch worktree-bridge-cse_4: checked out in another worktree' && test ! -e {{PROJ}}/.claude/worktrees/bridge-cse_4 && git -C {{PROJ}} rev-parse -q --verify refs/heads/worktree-bridge-cse_4",
+    "git -C {{PROJ}} worktree add -q -b feat/r {{PROJ}}/.claude/worktrees/r main",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/r --branch feat/r); rc=$?; echo \"$o\"; test $rc = 0 && echo \"$o\" | grep -q 'deleted branch feat/r' && ! echo \"$o\" | grep -q 'start branch' && test ! -e {{PROJ}}/.claude/worktrees/r"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

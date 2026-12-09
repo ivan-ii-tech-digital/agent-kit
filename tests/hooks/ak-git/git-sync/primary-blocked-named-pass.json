@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "Run from a linked worktree while the primary checkout cannot be written: the primary is named as not updated with its fix and no merge is tried (setup runs the sync from the worktree and checks its report; the hook run afterwards, from the restored primary, updates it)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} worktree add -q -b worktree-a {{PROJ}}/.claude/worktrees/a main",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m next",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} reset -q --hard HEAD~1",
+    "git -C {{PROJ}} fetch -q origin",
+    "chmod a-w {{PROJ}}",
+    "cd {{PROJ}}/.claude/worktrees/a && \"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" > {{PROJ}}/../sync.out 2>&1; chmod u+w {{PROJ}}; cat {{PROJ}}/../sync.out; grep -q 'primary: not updated (no write permission in {{PROJ}}): run /sync in the primary checkout' {{PROJ}}/../sync.out && test \"$(git -C {{PROJ}} rev-parse HEAD)\" != \"$(git -C {{PROJ}} rev-parse origin/main)\""
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "primary (main): "
+}

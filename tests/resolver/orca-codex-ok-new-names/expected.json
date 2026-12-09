@@ -1,0 +1,129 @@
+{
+  "workflow": "spec-specify",
+  "teamFile": "{{KIT}}/teams/spec-specify/team.json",
+  "project": "{{PROJECT}}",
+  "useOrca": true,
+  "phases": [
+    0,
+    1
+  ],
+  "assembly": {
+    "seat": "ba-requirements",
+    "agent": "ba-requirements",
+    "phase": 2
+  },
+  "disabled": [],
+  "agents": [
+    {
+      "agent": "ba-requirements",
+      "seat": "ba-requirements",
+      "role": "business-analyst",
+      "roleFile": "{{KIT}}/teams/roles/business-analyst.md",
+      "instructionsFile": "{{KIT}}/teams/spec-specify/agents/ba-requirements.md",
+      "phase": 0,
+      "lead": true,
+      "runtime": "claude",
+      "model": "opus",
+      "effort": null,
+      "authority": [],
+      "requires": [],
+      "fallbackFrom": null,
+      "shards": [],
+      "outputs": [
+        "ba-ux/user-stories.md"
+      ],
+      "folded": [],
+      "readFirst": [],
+      "scope": [],
+      "tools": null,
+      "spawn": "teammate"
+    },
+    {
+      "agent": "ux-design",
+      "seat": "ux-design",
+      "role": "designer",
+      "roleFile": "{{KIT}}/teams/roles/designer.md",
+      "instructionsFile": "{{KIT}}/teams/spec-specify/agents/ux-design.md",
+      "phase": 0,
+      "lead": false,
+      "runtime": "claude",
+      "model": "opus",
+      "effort": null,
+      "authority": [
+        "ux-strategy"
+      ],
+      "requires": [],
+      "fallbackFrom": null,
+      "shards": [],
+      "outputs": [
+        "ba-ux/ux-design.md"
+      ],
+      "folded": [],
+      "readFirst": [],
+      "scope": [],
+      "tools": null,
+      "spawn": "teammate"
+    },
+    {
+      "agent": "ba-quality",
+      "seat": "ba-quality",
+      "role": "business-analyst",
+      "roleFile": "{{KIT}}/teams/roles/business-analyst.md",
+      "instructionsFile": "{{KIT}}/teams/spec-specify/agents/ba-quality.md",
+      "phase": 1,
+      "lead": false,
+      "runtime": "claude",
+      "model": "opus",
+      "effort": null,
+      "authority": [],
+      "requires": [],
+      "fallbackFrom": null,
+      "shards": [],
+      "outputs": [
+        "ba-ux/edge-cases.md",
+        "ba-ux/test-cases.md"
+      ],
+      "folded": [],
+      "readFirst": [],
+      "scope": [],
+      "tools": null,
+      "spawn": "teammate"
+    },
+    {
+      "agent": "ux-review",
+      "seat": "ux-review",
+      "role": "designer",
+      "roleFile": "{{KIT}}/teams/roles/designer.md",
+      "instructionsFile": "{{KIT}}/teams/spec-specify/agents/ux-review.md",
+      "phase": 1,
+      "lead": false,
+      "runtime": "codex",
+      "model": "gpt-5-codex",
+      "effort": "high",
+      "authority": [
+        "a11y",
+        "i18n",
+        "privacy"
+      ],
+      "requires": [
+        "mcp:nuxt-ui"
+      ],
+      "fallbackFrom": null,
+      "shards": [],
+      "outputs": [
+        "cross-cutting/accessibility-audit.md",
+        "cross-cutting/i18n-audit.md",
+        "cross-cutting/privacy-audit.md"
+      ],
+      "folded": [],
+      "readFirst": [],
+      "scope": [],
+      "tools": null,
+      "spawn": null
+    }
+  ],
+  "warnings": [
+    "team config partial \u2014 using defaults for: ba-requirements, ux-design, ba-quality, ux-review.{role,instructions,phase,outputs,shards,authority}"
+  ],
+  "developers": null
+}

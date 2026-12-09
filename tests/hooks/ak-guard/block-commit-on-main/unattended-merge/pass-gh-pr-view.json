@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "config": {
+    "hooks": {
+      "unattendedMerge": "on"
+    }
+  },
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "gh pr view 12 --json state,mergeCommit"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

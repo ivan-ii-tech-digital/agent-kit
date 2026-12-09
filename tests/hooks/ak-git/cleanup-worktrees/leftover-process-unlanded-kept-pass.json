@@ -11,13 +11,13 @@
     "echo y > {{PROJ}}/.claude/worktrees/x/f",
     "git -C {{PROJ}}/.claude/worktrees/x add f",
     "git -C {{PROJ}}/.claude/worktrees/x -c user.name=t -c user.email=t@t commit -q -m feat",
-    "setsid bash -c 'cd {{PROJ}}/.claude/worktrees/x && exec sleep 8' >/dev/null 2>&1 </dev/null &",
-    "for i in $(seq 50); do lsof -w -d cwd -Fn 2>/dev/null | grep -qx -- 'n{{PROJ}}/.claude/worktrees/x' && break; sleep 0.1; done"
+    "setsid bash -c 'cd {{PROJ}}/.claude/worktrees/x && exec sleep 600' >/dev/null 2>&1 </dev/null &",
+    "for i in $(seq 300); do lsof -w -d cwd -Fn 2>/dev/null | grep -qx -- 'n{{PROJ}}/.claude/worktrees/x' && exit 0; sleep 0.1; done; exit 1"
   ],
   "config": {
     "worktrees": {
       "leftoverProcessPatterns": [
-        "sleep 8"
+        "sleep 600"
       ]
     }
   },

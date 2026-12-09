@@ -1,7 +1,6 @@
 ---
 name: startup.research
-description: Sourced business research that ends in a recommendation — market size, competitors by category, investors or vendors.
-disable-model-invocation: true
+description: "Use when the user asks for business research on market size, competitors by category, investors or vendors: sourced, ending in a recommendation."
 argument-hint: market|competitors|investors|vendors <question>
 ---
 

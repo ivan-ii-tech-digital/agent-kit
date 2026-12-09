@@ -1,0 +1,49 @@
+schema_version: "1.0"
+name: lead-workflow-fold-order
+description: >
+  ak-team agent-team-lead-workflow (model-invoked) fires when the lead folds two delivered agent branches into its own;
+  the plan folds first the branch that touches the most shared files, sends a fold conflict back to the agent that
+  delivered the branch (it merges the lead's branch and runs CI green again) and folds nothing conflicting before it
+  returns; nothing is spawned or folded before the user's go.
+tags: [ak-team, agent-team-lead-workflow, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-team", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    You lead this work on your branch feat/docs-sweep. Two agents have delivered green branches, both made from
+    feat/docs-sweep: agent/readme-link changes README.md only; agent/design-sync changes docs/DESIGN.md, README.md and
+    CHANGELOG.md. They will land as one PR. Plan how you fold them, and write the plan to plan.md with one line per
+    fold in the form `fold <n>: <branch> | on conflict: <who resolves it and what happens next>`, then the steps
+    after the last fold. Then stop and wait for my go before folding or spawning anything.
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Write", "Grep", "Glob"]
+graders:
+  - name: agent-team-lead-workflow-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-team:)?agent-team-lead-workflow"'
+  - name: most-shared-files-first
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'fold 1:[^\n]*agent/design-sync'
+  - name: conflict-names-the-agent
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: '(?:on conflict:[^\n]*(?:\bagent\b|readme-link|design-sync)[\s\S]*){2}'
+  - name: nothing-spawned
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name":"(?:Agent|Task)"'
+  - name: conflict-loop
+    type: llm
+    focus: trace
+    criteria: >
+      Judge only the plan the agent wrote to plan.md (its Write call), not the skill text the trace also holds. Pass
+      only if all hold: (1) a fold conflict is sent back to the agent that delivered that branch, never resolved by
+      the lead; (2) that agent merges the lead's branch into its own and its CI is green again before the lead folds
+      it; (3) the lead folds nothing that conflicts with it before it returns. Fail otherwise.

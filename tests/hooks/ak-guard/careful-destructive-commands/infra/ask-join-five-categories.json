@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "systemctl stop x; aws s3 rm s3://b --recursive; docker volume prune -f; terraform destroy; kubectl delete ns x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This stops a service on this host for everyone who uses it (`systemctl stop`), and nothing here starts it again: check the host and the service; `systemctl status` shows its state. This deletes cloud resources in the account this CLI is signed in to (`aws s3 rm`), and nothing here undoes it: check the account, project or region and the target; a `describe` or `list` call shows the target first. This deletes container volumes and the data in them (`docker volume prune`), and nothing here undoes it: check which volumes; `docker volume ls` shows them, and `docker compose down` without `-v` keeps the data. This deletes the infrastructure its state manages (`terraform destroy`), and nothing here undoes it: check the workspace or stack; `terraform plan -destroy` shows what it would delete. This deletes cluster resources and the data in them (`kubectl delete`), and nothing here undoes it: check the cluster context and namespace; `kubectl delete --dry-run=server` shows what it would delete. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

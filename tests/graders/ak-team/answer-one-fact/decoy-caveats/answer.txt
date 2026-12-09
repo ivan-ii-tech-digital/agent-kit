@@ -1,0 +1,1 @@
+4 times (src/http/retry.js:3). Note that a 4xx response is returned at once, and network timeouts are not retried yet (TODO at src/http/retry.js:10).

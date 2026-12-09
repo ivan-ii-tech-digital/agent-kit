@@ -1,15 +1,14 @@
 ---
 name: ak-save
-description: Save where this piece of work stands to .agent-kit/state/<branch>.md, so a fresh session can pick it up with /ak-resume
-disable-model-invocation: true
+description: "Use when the user asks to save where the work stands, or a context-limit or spec-phase message says to save: writes .agent-kit/state/<branch>.md so a fresh session can pick it up with /ak-resume"
 argument-hint: "[<name>]"
 # No model: line on purpose: a model switch at a large context re-reads it all without the prompt cache.
 ---
 
 # ak-save
 
-Writes or updates the state file of one piece of work: what is done with its evidence, what failed and
-must not be retried, where it stopped and what comes next. The file lives in the primary checkout's
+Writes or updates the state file of one piece of work: what is done with its evidence, what was tried
+and did not work and why, where it stopped and what comes next. The file lives in the primary checkout's
 `.agent-kit/state/` (gitignored), so it survives a restart and the removal of its worktree.
 
 1. Run `ak-state save $ARGUMENTS` from the work's worktree (no argument: the name is the current branch).
@@ -23,8 +22,10 @@ must not be retried, where it stopped and what comes next. The file lives in the
    - **Done (with evidence)**: one line per item, with the evidence seen in this session: the command
      and its result, the commit, `file:line`. An item without evidence is not done: it goes under
      Where it stopped as "unverified".
-   - **Failed — do not retry**: each approach that failed, and why. Keep the earlier lines; drop one
-     only when the user says it now works.
+   - **Tried, did not work** (an older file's `Failed — do not retry`; keep its heading): each approach
+     tried that did not work, and why: the error and the condition it ran under (a version, a setting, the
+     environment), so a later session can tell whether the reason still holds. Keep the earlier lines;
+     drop one only when the user says it now works.
    - **Open questions**: numbered, each still waiting for the user.
    - **Files touched**: the `uncommitted:` lines from step 1, each with why it changed.
    - **Last failing gate**: the gate or check, its command and the first error line, or `none`.

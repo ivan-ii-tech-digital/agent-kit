@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "Removing a raise lowers the effective value",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '%s\\n' '{\"hooks\":{\"attribution\":\"on\"}}' > {{PROJ}}/.agent-kit/config.local.json"
+  ],
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.agent-kit/config.local.json",
+      "content": "{}\n"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "hooks.attribution"
+}

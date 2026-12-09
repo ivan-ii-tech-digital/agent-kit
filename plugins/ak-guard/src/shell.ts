@@ -5,7 +5,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fsPath, grepE, homeDir, normpath } from "./lib.ts";
+import { grepE, homeDir, normpath } from "./lib.ts";
 
 export const TMP = "@TMP@"; // a fresh mktemp dir (NAME=$(mktemp …)), in a path read()'s state resolves
 
@@ -452,7 +452,7 @@ export function shellParse(cmd: string): ShParse {
 
 // shellCode(p): the code a command line hands to a shell, one level, each with the command handing it: a heredoc or
 // here-string fed to one, a shell's -c operand (`bash -lc '…'`, `sudo -u x sh -c '…'`, `pwsh -Command '…'`), eval's
-// and cmd /c's words.
+// and cmd /c's words, the -c/--command string of su, runuser, script and flock, and watch's words.
 export function shellCode(p: ShParse): [string, ShCmd][] {
   const out: [string, ShCmd][] = [];
   for (const c of p.cmds) {
@@ -465,6 +465,20 @@ export function shellCode(p: ShParse): [string, ShCmd][] {
       if (b === "eval" || (/^cmd(\.exe)?$/.test(b) && /^\/[ck]$/i.test(w[k + 1] ?? ""))) {
         out.push([w.slice(k + (b === "eval" ? 1 : 2)).join(" "), c]);
         break;
+      }
+      // watch runs its words through sh -c; su, runuser, script and flock run the string after -c/--command
+      if (b === "watch") {
+        let j = k + 1;
+        for (; j < w.length && w[j].startsWith("-"); j++) if (/^(-n|--interval)$/.test(w[j])) j++;
+        if (j < w.length) out.push([w.slice(j).join(" "), c]);
+        break;
+      }
+      if (/^(su|runuser|script|flock)$/.test(b)) {
+        const j = w.findIndex((x, i) => i > k && (/^-[A-Za-z]*c$/.test(x) || x === "--command" || x.startsWith("--command=")));
+        if (j > 0) {
+          out.push([w[j].startsWith("--command=") ? w[j].slice(10) : (w[j + 1] ?? ""), c]);
+          break;
+        }
       }
       if (!SH_C.test(b)) continue;
       const ps = /^(pwsh|powershell)/.test(b);
@@ -587,11 +601,46 @@ export function read(cmd: string, start: string, env: { home?: string; tmp?: str
   return { runs, deep };
 }
 
-// cmdWord(w): the index of the command word after NAME=value words and the plain wrappers the path readers skip.
+// cmdWord(w): the index of the command word after NAME=value words, keywords and the wrappers skipWrappers reads, plus
+// sudo, doas, stdbuf and runuser -u with their options (sudo -u x, sudo -Eu x, sudo --user x, stdbuf -o 0), until none
+// is left: the path readers' command.
+// WRAP: the short option letters and long options of those wrappers that take a value.
+const WRAP: Record<string, [string, RegExp]> = {
+  sudo: ["ugCDhprtUTR", /^--(user|group|chdir|close-from|host|prompt|role|type|other-user|command-timeout)$/],
+  doas: ["Cu", /^$/],
+  stdbuf: ["ioe", /^--(input|output|error)$/],
+  runuser: ["ugGsw", /^--(user|group|supp-group|shell|whitelist-environment)$/],
+};
 const cmdWord = (w: ShWord[]): number => {
-  let k = 0;
-  while (k < w.length && (ASSIGN.test(w[k].v) || /^(sudo|command|env|exec|time|nohup|then|do|else|if|while|until|[{}!])$/.test(w[k].v))) k++;
-  return k;
+  const v = w.map((y) => y.v);
+  for (let k = 0; ; ) {
+    let n = skipWrappers(v, k).k;
+    const b = wordBase(v[n] ?? "").toLowerCase();
+    const o = WRAP[b];
+    if (o) {
+      let m = n + 1;
+      let user = false; // runuser runs a command only with -u; else its next word is a user name
+      for (; m < v.length && v[m].startsWith("-"); m++) {
+        const x = v[m];
+        if (x === "--") {
+          m++;
+          break;
+        }
+        // a long option's value is the next word unless =; a short cluster's value is the rest of it or the next word
+        if (x.startsWith("--")) {
+          if (/^--user(=|$)/.test(x)) user = true;
+          if (o[1].test(x)) m++;
+        } else {
+          const i = [...x.slice(1)].findIndex((c) => o[0].includes(c));
+          if (x[i + 1] === "u") user = true;
+          if (i >= 0 && i === x.length - 2) m++;
+        }
+      }
+      if (b !== "runuser" || user) n = m;
+    }
+    if (n === k) return k;
+    k = n;
+  }
 };
 export const cmdName = (r: Run): string => wordBase(r.w[cmdWord(r.w)]?.v ?? "");
 
@@ -642,26 +691,105 @@ function operands(o: typeof GREP, args: string[]): string[] {
   return given ? ops : ops.slice(1);
 }
 
-// paths(runs): [kind, path] per path a command writes ("w": >, >>, tee, sed -i, the cp/mv/install target) or reads
-// ("r": <, cat, head, source, grep, a cp source, …): absolute, TMP/…, joined to its dir, or as written where that
-// is unknown.
-export function paths(runs: Run[]): ["w" | "r", string][] {
+// globAlts(glob): one entry per brace alternative ("*.{env,ts}" -> "*.env", "*.ts"), the last group first.
+export function globAlts(glob: string): string[] {
+  const m = /^([\s\S]*)\{([^{}]*)\}([\s\S]*)$/.exec(glob);
+  return m ? m[2].split(",").flatMap((alt) => globAlts(m[1] + alt + m[3])) : [glob];
+}
+// braces(word): a writer's operand as bash expands its {a,b} groups (.env{.example,} -> .env.example, .env).
+// shortcut: brace words past 256 alternatives (or 4096 characters) are judged unexpanded, upgrade if one is ever met
+const braces = (x: string): string[] => {
+  const groups = x.length <= 4096 ? (x.match(/\{[^{}]*\}/g) ?? []) : [];
+  if (!groups.some((g) => g.includes(","))) return [x];
+  return groups.reduce((n, g) => n * (g.split(",").length), 1) <= 256 ? globAlts(x) : [x];
+};
+
+// copyOps(cmd, args): a cp/mv/install's operands, its target directory (-t DIR, -tDIR, --target-directory[=]DIR) and
+// whether -T/--no-target-directory makes the last operand a file; option values (-S/--suffix, install's -m/-o/-g and
+// their long forms) skipped. none: install -d (it makes directories, no file).
+function copyOps(cmd: string, args: string[]): { ops: string[]; dir: string | undefined; file: boolean; none: boolean } {
+  const ops: string[] = [];
+  let dir: string | undefined;
+  let file = false;
+  let none = false;
+  const valued = cmd === "install" ? "Smog" : "S";
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") {
+      ops.push(...args.slice(i + 1));
+      break;
+    }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const n = eq < 0 ? a : a.slice(0, eq);
+      if (n === "--target-directory") dir = eq < 0 ? args[++i] : a.slice(eq + 1);
+      else if (n === "--no-target-directory") file = true;
+      else if (cmd === "install" && n === "--directory") none = true;
+      else if (eq < 0 && (n === "--suffix" || (cmd === "install" && /^--(mode|owner|group)$/.test(n)))) i++;
+    } else if (a.length > 1 && a.startsWith("-")) {
+      for (let j = 1; j < a.length; j++) {
+        if (a[j] === "t") {
+          dir = j < a.length - 1 ? a.slice(j + 1) : args[++i];
+          break;
+        }
+        if (a[j] === "T") file = true;
+        if (cmd === "install" && a[j] === "d") none = true;
+        if (valued.includes(a[j])) {
+          if (j === a.length - 1) i++;
+          break;
+        }
+      }
+    } else ops.push(a);
+  }
+  return { ops, dir, file, none };
+}
+
+// paths(runs, isDir): [kind, path] per path a command writes ("w": >, >>, tee, sed -i, the file a cp/mv/install
+// writes) or reads ("r": <, cat, head, source, grep, a cp source, …): absolute, TMP/…, joined to its dir, or as written
+// where that is unknown. A copy into a directory (-t, a target that isDir reports, or one ending in / or naming . or ..)
+// writes <dir>/<source basename> per source. isDir must not throw.
+export function paths(runs: Run[], isDir: (p: string) => boolean = () => false): ["w" | "r", string][] {
   const out: ["w" | "r", string][] = [];
   for (const r of runs) {
+    const join = (p: string): string => (/^(\/|@TMP@)/.test(p) || r.dir === undefined ? p : `${r.dir}/${p}`);
     const put = (kind: "w" | "r", p: string | undefined): void => {
       if (p === undefined || p === "" || p.startsWith("-")) return;
-      out.push([kind, /^(\/|@TMP@)/.test(p) || r.dir === undefined ? p : `${r.dir}/${p}`]);
+      out.push([kind, join(p)]);
     };
     for (const { op, t } of r.redirs) if (!op.endsWith("&") || !/^([0-9]+|-)$/.test(t.v)) put(op.startsWith("<") && op !== "<>" ? "r" : "w", t.v);
     const k = cmdWord(r.w);
-    const cmd = wordBase(r.w[k]?.v ?? "");
+    // any letter case: macOS file systems run TEE as tee
+    const cmd = wordBase(r.w[k]?.v ?? "").toLowerCase();
     const opts = r.w.slice(k + 1).filter((y) => y.v.startsWith("-")).map((y) => y.v);
     const a = r.w.slice(k + 1).filter((y) => !y.v.startsWith("-")).map((y) => y.v);
-    if (cmd === "tee") for (const x of a) put("w", x);
+    if (cmd === "tee") for (const x of a.flatMap(braces)) put("w", x);
     else if (/^(cp|mv|install)$/.test(cmd)) {
-      for (const x of a.slice(0, -1)) put("r", x);
-      put("w", a[a.length - 1]);
-    } else if (cmd === "sed" && opts.some((o) => /^(-[a-zA-Z]*i|--in-place)/.test(o))) put("w", a[a.length - 1]);
+      const c = copyOps(cmd, r.w.slice(k + 1).flatMap((y) => braces(y.v)));
+      // into(d, s): the file a copy of s into directory d writes
+      const into = (d: string, s: string): string => {
+        const b = wordBase(s.replace(/\/+$/, ""));
+        return /^\.\/?$/.test(d) ? b : `${d.replace(/\/+$/, "")}/${b}`;
+      };
+      if (c.none) continue;
+      if (c.dir !== undefined) {
+        for (const s of c.ops) {
+          put("r", s);
+          put("w", into(c.dir, s));
+        }
+        continue;
+      }
+      const t = c.ops[c.ops.length - 1];
+      const srcs = c.ops.slice(0, -1);
+      for (const s of srcs) put("r", s);
+      if (t === undefined) continue;
+      const toDir = !c.file && srcs.length > 0 && (/(^|\/)\.\.?\/?$/.test(t) || t.endsWith("/") || isDir(join(t)));
+      if (toDir) for (const s of srcs) put("w", into(t, s));
+      else put("w", t);
+    } else if (cmd === "sed" && opts.some((o) => /^(-[a-zA-Z]*i|--in-place)/.test(o))) {
+      // every file it edits; -i takes the rest of its word as the backup suffix (-i.bak, -ni.l)
+      const args = r.w.slice(k + 1).flatMap((y) => (/^-[A-Za-z]*i/.test(y.v) ? [y.v.replace(/^(-[A-Za-hj-z]*i).*$/, "$1")] : braces(y.v)));
+      for (const x of operands(PATTERN_FIRST.sed, args)) put("w", x);
+    }
     else if (Object.hasOwn(PATTERN_FIRST, cmd)) for (const x of operands(PATTERN_FIRST[cmd], r.w.slice(k + 1).map((y) => y.v))) put("r", x);
     else if (/^(cat|tac|head|tail|less|more|bat|nl|source|\.|xxd|od|strings|base64|cut|sort|diff)$/.test(cmd)) for (const x of a) put("r", x);
   }
@@ -766,8 +894,8 @@ export function pushDests(args: string[], here: () => string, target: (b: string
   return { dsts, all };
 }
 
-// isGit(word): the command word runs git: its basename, lowercased and without a trailing .exe, is git (Windows and
-// macOS file systems ignore case).
+// isGit(word): the command word runs git: its basename, lowercased and without a trailing .exe, is git (macOS file
+// systems ignore case; WSL runs git.exe).
 export const isGit = (w: string): boolean => /^git(\.exe)?$/i.test(w.slice(w.lastIndexOf("/") + 1));
 
 // prefixRe(prefix): a RegExp source for a config command prefix, on word boundaries, any spaces between words.
@@ -793,11 +921,9 @@ export const attributed = (s: string): boolean =>
 
 // ---------------------------------------------------------------- paths
 
-// readlinkF(p): `readlink -f` — every symlink resolved; the last component may be missing. Takes and gives normpath()
-// form (/c/x on Windows).
+// readlinkF(p): `readlink -f` — every symlink resolved; the last component may be missing.
 export function readlinkF(p: string): string | undefined {
-  const r = readlinkNative(fsPath(p));
-  return r === undefined || process.platform !== "win32" ? r : normpath(r);
+  return readlinkNative(p);
 }
 function readlinkNative(p: string, depth = 0): string | undefined {
   try {
@@ -822,8 +948,8 @@ function readlinkNative(p: string, depth = 0): string | undefined {
   return readlinkNative(path.resolve(dir, target), depth + 1);
 }
 
-// realpath(p): ak_realpath — ".." taken off by name, then the symlinks of the longest existing prefix followed. A
-// relative path reads from /, as the bash original.
+// realpath(p): ".." taken off by name, then the symlinks of the longest existing prefix followed. A relative path
+// reads from /.
 export function realpath(p: string): string | undefined {
   let out = "";
   for (const seg of p.split("/")) {
@@ -835,7 +961,7 @@ export function realpath(p: string): string | undefined {
   let rest = "";
   const exists = (x: string) => {
     try {
-      fs.lstatSync(fsPath(x));
+      fs.lstatSync(x);
       return true;
     } catch {
       return false;
@@ -849,12 +975,21 @@ export function realpath(p: string): string | undefined {
   return r === undefined ? undefined : r.replace(/\/$/, "") + rest;
 }
 
+// isDir(p): p is a directory (any fs error: no).
+export const isDir = (p: string): boolean => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 // under(p, root): p lies strictly inside root.
 export const under = (p: string, root: string): boolean => root !== "" && p.startsWith(`${root}/`) && p.length > root.length + 1;
 
-// scratch(p, project): ak_scratch — an absolute path, or @TMP@/... (a fresh mktemp dir, no ".."), in a temp dir and
-// outside <project>: Claude Code's temp root (${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>) or a per-user $TMPDIR (a shared
-// /tmp is not one). shortcut: uid 0 where the OS has none (Windows); Task 2 decides Windows temp roots.
+// scratch(p, project): an absolute path, or @TMP@/... (a fresh mktemp dir, no ".."), in a temp dir and outside
+// <project>: Claude Code's temp root (${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>) or a per-user $TMPDIR (a shared /tmp
+// is not one).
 export function scratch(p: string, project: string): boolean {
   const u = `claude-${process.getuid?.() ?? 0}`;
   if (p.startsWith(TMP)) return !`/${p.slice(TMP.length)}/`.includes("/../");

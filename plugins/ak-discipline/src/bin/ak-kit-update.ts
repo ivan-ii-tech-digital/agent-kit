@@ -12,7 +12,7 @@ import * as path from "node:path";
 import * as tty from "node:tty";
 import { fileURLToPath } from "node:url";
 import { git, homeDir, normpath, onPath, run, runBin } from "../lib.ts";
-import { err, installPath, lines, out, runBinT, which } from "./_kit-common.ts";
+import { directoryMarketplace, err, installPath, lines, out, runBinT, which } from "./_kit-common.ts";
 
 const MKT = "agent-kit";
 const mode = process.argv[2] || "update";
@@ -150,7 +150,11 @@ const behind = rows
     return [word(w[0]), word(w[1]), word(w[3])];
   });
 const behindLines = behind.map(([id, from, to]) => `behind  ${id} ${from} -> ${to}`);
-const current = `kit-update: every enabled ${MKT} plugin is current`;
+// A directory marketplace has nothing to update: its plugins load in place from the checkout.
+const dir = directoryMarketplace(MKT);
+const current = dir
+  ? `kit-update: the ${MKT} marketplace is the directory ${dir}: its plugins load in place, as current as that checkout (update it there: git pull)`
+  : `kit-update: every enabled ${MKT} plugin is current`;
 
 if (mode === "facts") {
   const o: string[] = [];

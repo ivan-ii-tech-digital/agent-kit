@@ -6,7 +6,7 @@ escalation: All requirement changes must go through BA; can be consulted directl
 
 ## Read first
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if present. They carry the product facts this file leaves out: user roles, entities, plans or tiers, locales, privacy rules, lifecycle rules and the project's governing documents. A missing file means you work from the repository alone. Where they name rules as binding (privacy, roles, plan gating, lifecycles), those rules are Critical Conventions for you.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker, or a `CLAUDE.md` that does not import it). `stack.md` and `product.md` carry the product facts this file leaves out: user roles, entities, plans or tiers, locales, privacy rules, lifecycle rules and the project's governing documents. A missing file means you work from the repository alone. Where they name rules as binding (privacy, roles, plan gating, lifecycles), those rules are Critical Conventions for you.
 
 ## Responsibility
 

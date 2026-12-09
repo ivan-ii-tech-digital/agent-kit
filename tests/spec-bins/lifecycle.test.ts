@@ -11,14 +11,14 @@ const roadmap = bin("ak-roadmap"), archive = bin("ak-archive"), resolver = bin("
 const cfg = (json: string) => s.do(() => { mkdirSync(f(".agent-kit"), { recursive: true }); w(f(".agent-kit/config.json"), json + "\n"); });
 let x = "", y = "", z = "", b = "";
 
-// --- ak-roadmap status: open / built / shipped / archived per folder ---
+// --- ak-roadmap status: the status list per folder (merges, the archive; status.test.ts has the rest) ---
 s.run(roadmap, "status");
 s.exits("status", 0);
 s.has("status: phase with its status", "phase1-mvp [active]");
-s.has("status: no merged: commit counts open", "  EP-1 cart: open, 2 stories");
-s.has("status: change listed under its epic", "    CR-1-cart-rounding: open, 1 story");
-s.has("status: change without an epic", "  wishlist: open, 1 story");
-s.has("status: says why everything is open", "note: 5 folder(s) record neither merged: <commit> nor pr: <n> in .change.yaml");
+s.has("status: no merge recorded: the stored word (planning with stories: In Refinement)", "  EP-1 cart: In Refinement, 2 stories");
+s.has("status: change listed under its epic", "    CR-1-cart-rounding: In Refinement, 1 story");
+s.has("status: change without an epic", "  wishlist: In Refinement, 1 story");
+s.hasnt("status: no note on folders without a merge: each shows its status", "record neither merged:");
 s.hasnt("status: no config, development falls back to origin/HEAD (main)", "branch main not found");
 // rounding (x) is released to main; cart (y) is on develop only; a merged: commit not in develop
 s.do(() => {
@@ -34,11 +34,11 @@ s.do(() => {
   ap(f("docs/changes/wishlist/.change.yaml"), "merged: 0123456\n");
 });
 s.run(roadmap, "status");
-s.has("status: merged into development, not released, is built", "  EP-1 cart: built, 2 stories");
-s.has("status: merge in production is shipped", "    CR-1-cart-rounding: shipped, 1 story");
-s.has("status: open epic", "  EP-2 account: open, 2 stories");
-s.has("status: merged: commit not in development stays open", "  wishlist: open (merged: 0123456 is not in develop), 1 story");
-s.has("status: counts folders without a merge", "note: 2 folder(s) record neither merged:");
+s.has("status: merged into development, not released, is Done", "  EP-1 cart: Done, 2 stories");
+s.has("status: merge in production is Released", "    CR-1-cart-rounding: Released, 1 story");
+s.has("status: an epic not started", "  EP-2 account: In Refinement, 2 stories");
+s.has("status: merged: commit not in development is no merge, said", "  wishlist: In Refinement (merged: 0123456 is not in develop), 1 story");
+s.hasnt("status: no count of folders without a merge", "record neither merged:");
 s.hasnt("status: both branches found", "not found");
 // built vs shipped without a merged: line: pr: <n> finds the squash commit "<subject> (#n)" on develop, offline
 s.do(() => {
@@ -48,21 +48,21 @@ s.do(() => {
   w(f("docs/phases/phase1-mvp/loose/.change.yaml"), 'pr: "13"  # opened, not merged\n');
 });
 s.run(roadmap, "status");
-s.has("status: pr: <n> finds its squash commit on develop", "  EP-2 account: built, 2 stories");
-s.has("status: pr: <n> with no squash commit stays open", "  phase1-mvp/loose: open (pr: 13 has no commit ending (#13) in develop; a merged: <sha> line resolves it)");
+s.has("status: pr: <n> finds its squash commit on develop", "  EP-2 account: Done, 2 stories");
+s.has("status: pr: <n> with no squash commit is Code Review, said", "  phase1-mvp/loose: Code Review (pr: 13 has no commit ending (#13) in develop; a merged: <sha> line resolves it)");
 s.hasnt("status: a pr: line counts as recorded", "record neither merged:");
 s.do(() => { g(P, "merge", "-q", "--ff-only", z); g(P, "push", "-q", "origin", "main"); });
 s.run(roadmap, "status");
-s.has("status: pr: squash commit in production is shipped", "  EP-2 account: shipped, 2 stories");
-s.has("status: merged: still wins and works", "  EP-1 cart: shipped, 2 stories");
+s.has("status: pr: squash commit in production is Released", "  EP-2 account: Released, 2 stories");
+s.has("status: merged: still wins and works", "  EP-1 cart: Released, 2 stories");
 cfg('{"branchStrategy": {"development": "nosuch", "production": "release"}}');
 s.run(roadmap, "status");
-s.has("status: missing production branch is said", "note: production branch release not found (no origin/release or release); nothing counts shipped");
+s.has("status: missing production branch is said", "note: production branch release not found (no origin/release or release); nothing counts Released");
 s.has("status: missing development branch is said", "note: development branch nosuch not found");
-s.has("status: without either branch a merge counts open", () => `    CR-1-cart-rounding: open (merged: ${x} is not in nosuch), 1 story`);
+s.has("status: without either branch a merge does not count", () => `    CR-1-cart-rounding: In Refinement (merged: ${x} is not in nosuch), 1 story`);
 cfg('{"branchStrategy": {"development": "develop", "production": "release"}}');
 s.run(roadmap, "status");
-s.has("status: without a production branch a merge counts built", "    CR-1-cart-rounding: built, 1 story");
+s.has("status: without a production branch a merge counts Done", "    CR-1-cart-rounding: Done, 1 story");
 s.do(() => {
   g(P, "checkout", "-q", "--", ".");
   for (const r of [".agent-kit", "docs/phases/phase1-mvp/account/.change.yaml", "docs/phases/phase1-mvp/loose/.change.yaml"]) rmSync(f(r), { recursive: true, force: true });
@@ -249,7 +249,7 @@ s.has("names what it takes", "not a change, epic or phase folder");
 s.run(archive, "nosuch");
 s.exits("an unknown id is refused", 1);
 s.has("says nothing matched", "no nosuch under docs/");
-// delivery gate: every task ticked is not enough; the change must be merged (built or shipped; no release needed)
+// delivery gate: every task ticked is not enough; the change must be merged (Done or Released; no release needed)
 s.run(archive, "change", "CR-1-cart-rounding");
 s.exits("an all-ticked change that was never merged is refused", 1);
 s.has("names it unmerged", "  unmerged  CR-1-cart-rounding  docs/changes/CR-1-cart-rounding/.change.yaml  not merged: no merged: <commit> or pr: <n> in .change.yaml");
@@ -264,7 +264,7 @@ s.do(() => {
 });
 cfg('{"branchStrategy": {"development": "develop", "production": "main"}}');
 s.run(roadmap, "status", "--tsv");
-s.has("the change is built: in develop, not in main", "change\tCR-1-cart-rounding\tbuilt\t7");
+s.has("the change is Done: in develop, not in main", "change\tCR-1-cart-rounding\tdone\t7");
 s.run(archive, "plan", "EP-1");
 s.exits("plan of an epic whose change is built, not shipped", 0);
 s.has("plan: a built change is ready (no release needed)", "ready    change  CR-1-cart-rounding  docs/changes/CR-1-cart-rounding/");
@@ -348,8 +348,8 @@ s.holds("archive date in phase.md", () => rd(f("docs/archive/phases/phase1-mvp/p
 s.do(() => commit(P, "archive phase1-mvp"));
 s.run(roadmap, "status");
 s.has("status: archived phase", "phase1-mvp [archived]");
-s.has("status: archived epic", "  EP-1 cart: archived, 2 stories");
-s.has("status: archived change under its epic", "    CR-1-cart-rounding: archived, 1 story");
+s.has("status: archived epic", "  EP-1 cart: Archived, 2 stories");
+s.has("status: archived change under its epic", "    CR-1-cart-rounding: Archived, 1 story");
 s.run(roadmap, "find", "EP-1");
 s.has("find reports the archived path", "EP-1\tdocs/archive/phases/phase1-mvp/cart/");
 

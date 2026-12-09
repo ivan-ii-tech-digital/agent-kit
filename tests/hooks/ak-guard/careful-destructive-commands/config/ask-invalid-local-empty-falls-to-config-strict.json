@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "An invalid value in config.local.json falls to config.json",
+  "setup": [
+    "git init -q -b feat/x {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "hooks": {
+      "destructiveCommands": "strict"
+    }
+  },
+  "localConfig": {
+    "hooks": {
+      "destructiveCommands": ""
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit --no-verify -m x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask"
+}

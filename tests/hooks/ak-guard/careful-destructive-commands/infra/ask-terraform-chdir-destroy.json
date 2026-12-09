@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "terraform -chdir=infra destroy"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This deletes the infrastructure its state manages (`terraform destroy`), and nothing here undoes it: check the workspace or stack; `terraform plan -destroy` shows what it would delete. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

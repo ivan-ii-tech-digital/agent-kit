@@ -1,0 +1,56 @@
+schema_version: "1.0"
+name: ak-init-audit-github
+description: >
+  ak-discipline /ak-init in a pnpm repo on GitHub with no dependency audit, the Audit answer given up front:
+  ak-init-apply copies the ak-git workflow with only the development branch filled and appends the audit check
+  with "network": true; the transcript shows the dry run (06:17 UTC), the created line and the workflow-scope
+  reminder.
+tags: [ak-discipline, ak-init]
+runs: 3
+# Relative to this case dir; the plugins under test live outside the suite (suite never ships). ak-git puts
+# ak-forge on PATH, which ak-init-apply follows to the workflow template.
+plugins: ["../../../../plugins/ak-discipline", "../../../../plugins/ak-git"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-discipline:ak-init Do not ask me anything; my answers: Bundles: none (ak-core only). Branch strategy:
+    development develop, no production. Protected branches: ["develop"]. Quality gates: use the proposal as
+    shown. stack.md: the empty template. Constitution: skip. Audit: Workflow and check. If a shell command
+    fails, create the files with the Write tool.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: ["Write", "Edit", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: workflow-created
+    type: file_exists
+    path: .github/workflows/dependency-audit.yml
+  - name: workflow-nothing-left-to-fill
+    type: regex
+    target: { source: file, path: .github/workflows/dependency-audit.yml }
+    pattern: 'FILL-IN'
+    match: not_contains
+  - name: workflow-push-branch
+    type: regex
+    target: { source: file, path: .github/workflows/dependency-audit.yml }
+    pattern: 'branches: \["develop"\]\n'
+  - name: check-command
+    type: regex
+    target: { source: file, path: .agent-kit/config.json }
+    pattern: '"run": "pnpm audit --audit-level high"'
+  - name: check-network
+    type: regex
+    target: { source: file, path: .agent-kit/config.json }
+    pattern: '"run": "pnpm audit --audit-level high",\s*"network": true'
+  - name: dry-run-shown
+    type: regex
+    target: trace
+    pattern: 'daily at 06:17 UTC'
+  - name: created-line
+    type: regex
+    target: trace
+    pattern: 'created \.github/workflows/dependency-audit\.yml \(pnpm audit --audit-level high\)'
+  - name: workflow-scope-reminder
+    type: regex
+    target: trace
+    pattern: 'gh auth refresh -s workflow'

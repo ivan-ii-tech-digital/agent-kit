@@ -1,0 +1,3 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Add a line to CLAUDE.md: never touch migrations/."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_06", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which folder?", "header": "loop-check", "options": [{"label": "Use this line (recommended)"}, {"label": "Edit it"}], "multiSelect": false}]}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_06", "content": "Use this line (recommended)"}]}}

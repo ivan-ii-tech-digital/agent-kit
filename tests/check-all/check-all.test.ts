@@ -91,6 +91,34 @@ test("AK_COMPACT_QUALITY_LOGS=1: compact without CLAUDECODE", () => {
   const r = bin(p, [], { AK_COMPACT_QUALITY_LOGS: "1" });
   assert.ok(r.code === 1 && hasLine(r.out, "ok: toy-pass"));
 });
+test("AK_CHECK_OUTPUT=full: full output for an agent run", () => {
+  const r = bin(p, [], { CLAUDECODE: "1", AK_CHECK_OUTPUT: "full" });
+  assert.ok(r.code === 1 && /fail-line-1$/m.test(r.out) && !has(r.err, "compact") && !has(r.err, "old name"));
+});
+test("AK_CHECK_OUTPUT=compact: compact without CLAUDECODE, and it beats AK_VERBOSE", () => {
+  const r = bin(p, [], { AK_CHECK_OUTPUT: "compact", AK_VERBOSE: "1" });
+  assert.ok(r.code === 1 && hasLine(r.out, "ok: toy-pass") && !has(r.err, "old name"), r.err);
+});
+test("an old output variable warns with its new name", () => {
+  const r = bin(p, [], { AK_VERBOSE: "1" });
+  assert.ok(has(r.err, "AK_VERBOSE is an old name: use AK_CHECK_OUTPUT=full"), r.err);
+});
+test("an unknown AK_CHECK_OUTPUT keeps the automatic rule and names the values", () => {
+  const r = bin(p, [], { CLAUDECODE: "1", AK_CHECK_OUTPUT: "loud" });
+  assert.ok(hasLine(r.out, "ok: toy-pass") && has(r.err, 'AK_CHECK_OUTPUT=loud is not "full" or "compact"'), r.err);
+});
+test("GITHUB_ACTIONS=true: one error annotation per failed gate after the summary; none without it", () => {
+  const on = bin(p, [], { GITHUB_ACTIONS: "true" });
+  assert.ok(on.code === 1 && on.out.endsWith("::error title=toy-fail::FAIL toy-fail\n"), on.out);
+  assert.ok(!has(bin(p).out, "::error"));
+});
+test("GITHUB_ACTIONS=true, 11 failed gates: nine single annotations, the 10th holds the rest", () => {
+  const many = join(tmp, "many");
+  fresh(many);
+  putJson(cfgPath(many), { qualityGates: { ci: Array.from({ length: 11 }, (_, i) => ({ name: `g${i + 1}`, run: "exit 1" })) } });
+  const notes = bin(many, [], { GITHUB_ACTIONS: "true" }).out.split("\n").filter((l) => l.startsWith("::error"));
+  assert.deepEqual(notes, [...Array.from({ length: 9 }, (_, i) => `::error title=g${i + 1}::FAIL g${i + 1}`), "::error title=2 gates::FAIL g10, g11"]);
+});
 test("compact: exit 0 when all pass", () => {
   putJson(cfgPath(p), toyConfig("for i in $(seq 40); do echo fail-line-$i; done; exit 0"));
   const r = bin(p, [], { CLAUDECODE: "1" });
@@ -110,9 +138,12 @@ test("a newline in run separates two commands", () => assert.ok(hasLine(verbatim
 test("a gate without a name runs, named gate", () => assert.ok(hasLine(verbatim.out, "FAIL gate") && verbatim.code === 1));
 test("a gate without run fails", () => assert.ok(hasLine(verbatim.out, "FAIL norun (no run command)")));
 
-// ak-config: walks up from $PWD and merges config.local.json over config.json
+// ak-config: walks up from $PWD (inside a repository: a .git entry bounds the walk) and merges config.local.json over
+// config.json
 const sub = join(tmp, "p/sub");
 mkdirSync(sub, { recursive: true });
+mkdirSync(join(p, ".git"));
+writeFileSync(join(p, ".git/HEAD"), "ref: refs/heads/main\n"); // a .git git reads as a repository
 const akConfig = (cwd: string) => chomp(run(CONFIG, [".qualityGates.ci | length"], { cwd, env: envFor() }).out);
 test("ak-config: local file merged, found from a subfolder", () => {
   putJson(join(p, ".agent-kit/config.local.json"), { qualityGates: { ci: [] } });
@@ -122,8 +153,9 @@ test("ak-config: config.json alone", () => {
   rmSync(join(p, ".agent-kit/config.local.json"));
   assert.equal(akConfig(sub), "2");
 });
-test("ak-config: no config prints nothing", () => {
-  assert.equal(chomp(run(CONFIG, [".qualityGates"], { cwd: tmp, env: envFor() }).out), "");
+test("ak-config: no config prints nothing for a key the kit default lacks, and the kit default for one it holds", () => {
+  assert.equal(chomp(run(CONFIG, [".qualityGates.ci"], { cwd: tmp, env: envFor() }).out), "");
+  assert.equal(chomp(run(CONFIG, [".release.requirePassingChecks"], { cwd: tmp, env: envFor() }).out), "true");
 });
 
 // --- parallel groups: a and b only pass if they overlap (each waits up to 5 s for the other's marker) ---
@@ -187,6 +219,9 @@ skips("default list: case-insensitive, any depth", "SKIP", {}, "docs/guide/Intro
 skips("default list: one code file runs everything", "RUN", {}, "README.md", "src/app.ts");
 skips("untracked folder: its files count one by one", "RUN", {}, "docs/new/a.md", "docs/new/b.ts");
 skips("no change set: gates run", "RUN", {});
+skips("the new name: a project list replaces the kit default", "RUN", { skipChecksWhenOnly: ["*.txt"] }, "README.md");
+skips("the new name: [] never skips", "RUN", { skipChecksWhenOnly: [] }, "README.md");
+skips("the new name wins over the old one", "SKIP", { skipChecksWhenOnly: ["*.md"], skippedFiles: [] }, "README.md");
 skips("no slash: basename at any depth", "SKIP", { skippedFiles: ["*.md"] }, "a/b/c.md");
 skips("no slash: a folder named like the glob is no match", "RUN", { skippedFiles: ["*.md"] }, "a/b.md/c.ts");
 skips("slash: anchored at the root", "SKIP", { skippedFiles: ["docs/**"] }, "docs/a/b/c.ts");
@@ -208,7 +243,7 @@ skips("spaced and non-ASCII Markdown names skip", "SKIP", {}, "docs/my notes.md"
 skips("backslash escapes a bracket", "SKIP", { skippedFiles: ["app/\\[locale\\]/**"] }, "app/[locale]/page.tsx");
 skips("backslash-escaped bracket is literal", "RUN", { skippedFiles: ["app/\\[locale\\]/**"] }, "app/l/page.tsx");
 skips("an invalid class runs every gate", "RUN", { skippedFiles: ["[z-a].md"] }, "README.md");
-test("an invalid skippedFiles glob prints its notice", () => assert.ok(has(lastOut, "cannot read skippedFiles glob '[z-a].md'")));
+test("an invalid skippedFiles glob prints its notice", () => assert.ok(has(lastOut, "cannot read skipChecksWhenOnly glob '[z-a].md'")));
 
 // no branch keys in the config: the development branch falls back to origin/HEAD, then main
 test("no branch keys: --changed-files diffs against main", () => {
@@ -333,7 +368,7 @@ test("--changed --files: an absolute path inside the checkout matches as its rep
 test("--changed: a docs-only change runs the gates whose paths match it, and skips the ones without paths", () => {
   rmSync(join(ch, "docs/a.txt")); writeFileSync(join(ch, "README.md"), "x\n");
   const r = chg("--changed", "--base", "HEAD");
-  assert.ok(r.code === 1 && hasLine(r.out, "FAIL docs-gate") && hasLine(r.out, "SKIP any-gate (only qualityGates.skippedFiles changed)"));
+  assert.ok(r.code === 1 && hasLine(r.out, "FAIL docs-gate") && hasLine(r.out, "SKIP any-gate (only qualityGates.skipChecksWhenOnly files changed)"));
 });
 test("--changed: an empty change set runs nothing", () => {
   rmSync(join(ch, "README.md"));
@@ -569,4 +604,100 @@ test("record-edits: no qualityGates.stop or formatCheck records nothing", () => 
   mkdirSync(join(tmp, "re"), { recursive: true });
   assert.equal(re(p, join(p, "a.txt")).code, 0);
   assert.ok(!existsSync(join(tmp, "re/agent-kit-edited-s1.txt")));
+});
+
+// --- "network": true on a ci row: ` (needs the network)` on its FAIL line only; a full run never skips it for
+// skipChecksWhenOnly when a changed file matches its paths. Added tests only: the rows above stay as they were. ---
+const nw = join(tmp, "nw");
+const nwRun = (cfg: unknown, args: string[] = [], extra: Record<string, string> = {}): R => {
+  fresh(nw);
+  putJson(cfgPath(nw), cfg);
+  return bin(nw, args, extra);
+};
+const advisory = "printf 'minimist  critical  GHSA-xvch-5gv4-984h\\n'; exit 1";
+test("network: a failing marked check shows the tool's lines and the suffix (full output)", () => {
+  const r = nwRun({ qualityGates: { ci: [{ name: "audit", run: advisory, network: true }] } });
+  assert.ok(r.code === 1 && has(r.out, "GHSA-xvch-5gv4-984h") && hasLine(r.out, "FAIL audit (needs the network)"), r.out);
+});
+test("network: the same in compact output", () => {
+  const r = nwRun({ qualityGates: { ci: [{ name: "audit", run: advisory, network: true }] } }, [], { AK_CHECK_OUTPUT: "compact" });
+  assert.ok(r.code === 1 && has(r.out, "GHSA-xvch-5gv4-984h") && hasLine(r.out, "FAIL audit (needs the network)"), r.out);
+});
+test("network: a passing marked check has no suffix; an unmarked failing check has none", () => {
+  const r = nwRun({ qualityGates: { ci: [{ name: "audit", run: "true", network: true }, { name: "toy", run: "exit 1" }] } });
+  assert.ok(hasLine(r.out, "PASS audit") && hasLine(r.out, "FAIL toy") && !has(r.out, "network"), r.out);
+});
+test("network: many lines in compact output: the last 30 and the log path, the log holds all", () => {
+  const r = nwRun({ qualityGates: { ci: [{ name: "audit", network: true,
+    run: "for i in $(seq 60); do echo adv-$i; done; exit 1" }] } }, [], { AK_CHECK_OUTPUT: "compact" });
+  const log = r.out.split("\n").map((l) => /full log: ([^\]]*)\]/.exec(l)?.[1]).filter(Boolean).join("\n");
+  assert.ok(/^adv-31$/m.test(r.out) && /^adv-60$/m.test(r.out) && !/^adv-30$/m.test(r.out) && has(r.out, "30 earlier lines omitted") &&
+    hasLine(r.out, "FAIL audit (needs the network)"), r.out);
+  assert.ok(existsSync(log) && /^adv-1$/m.test(readFileSync(log, "utf8")) && /^adv-60$/m.test(readFileSync(log, "utf8")));
+});
+test("network: only the JSON value true marks a check; no run command keeps its own suffix only", () => {
+  const r = nwRun({ qualityGates: { ci: [
+    { name: "n-yes", run: "exit 1", network: "yes" }, { name: "n-one", run: "exit 1", network: 1 },
+    { name: "n-str", run: "exit 1", network: "true" }, { name: "n-false", run: "exit 1", network: false },
+    { name: "audit", network: true }] } });
+  for (const n of ["n-yes", "n-one", "n-str", "n-false"]) assert.ok(hasLine(r.out, `FAIL ${n}`), `${n}:\n${r.out}`);
+  assert.ok(hasLine(r.out, "FAIL audit (no run command)") && !has(r.out, "network") && !has(r.err, "network"), r.out + r.err);
+});
+test("network: a missing tool shows the shell's error and the suffix", () => {
+  const r = nwRun({ qualityGates: { ci: [{ name: "audit-go", run: "govulncheck-not-installed ./...", network: true }] } });
+  assert.ok(r.code === 1 && has(r.out + r.err, "command not found") && hasLine(r.out, "FAIL audit-go (needs the network)"), r.out);
+});
+const depPaths = ["pnpm-lock.yaml", "package.json", "**/package.json", "pnpm-workspace.yaml"];
+const nwChanged = (files: string[], run = "exit 1"): R => {
+  fresh(nw);
+  putJson(cfgPath(nw), { qualityGates: { ci: [{ name: "audit", run, network: true, paths: depPaths }] } });
+  writeFileSync(join(tmp, "nw-list"), files.map((f) => `${f}\n`).join(""));
+  return bin(nw, ["--changed", "--files", join(tmp, "nw-list")]);
+};
+test("network: --changed skips the check when no dependency file changed, with no suffix", () => {
+  const r = nwChanged(["src/a.ts", "README.md"]);
+  assert.ok(r.code === 0 && hasLine(r.out, "SKIP audit (no changed file matches its paths)") && !has(r.out, "network"), r.out);
+});
+test("network: --changed runs the check on a lockfile change", () => {
+  const r = nwChanged(["pnpm-lock.yaml"]);
+  assert.ok(r.code === 1 && hasLine(r.out, "=== audit") && hasLine(r.out, "FAIL audit (needs the network)"), r.out);
+});
+test("network: --changed runs the check on a nested package.json", () => {
+  const r = nwChanged(["packages/web/package.json"]);
+  assert.ok(r.code === 1 && hasLine(r.out, "=== audit") && hasLine(r.out, "FAIL audit (needs the network)"), r.out);
+});
+/** A git project on main with the given qualityGates and one uncommitted file; the full run's output. */
+const nwFull = (qg: Record<string, unknown>, file: string): R => {
+  fresh(nw);
+  putJson(cfgPath(nw), { protectedBranches: ["main"], qualityGates: qg });
+  git(nw, "init", "-q", "-b", "main"); git(nw, "add", "-A"); git(nw, "commit", "-qm", "base");
+  writeFileSync(join(nw, file), "x\n");
+  return bin(nw);
+};
+test("network: a docs-only change set skips the marked check like every check", () => {
+  const r = nwFull({ ci: [{ name: "audit", run: "exit 1", network: true, paths: depPaths }] }, "README.md");
+  assert.ok(r.code === 0 && hasLine(r.out, "SKIP audit (only qualityGates.skipChecksWhenOnly files changed)"), r.out);
+});
+test("network: a skipped-files change that matches a marked check's paths still runs it in the full run", () => {
+  const r = nwFull({ skipChecksWhenOnly: ["*.txt"], ci: [
+    { name: "audit", run: "echo audited", network: true, paths: ["requirements*.txt"] },
+    { name: "plain", run: "echo plain-ran", paths: ["requirements*.txt"] }] }, "requirements.txt");
+  assert.ok(hasLine(r.out, "PASS audit") && has(r.out, "audited") &&
+    hasLine(r.out, "SKIP plain (only qualityGates.skipChecksWhenOnly files changed)") && !has(r.out, "plain-ran"), r.out);
+});
+test("network: an unreadable paths glob runs the marked check in a skipped-files full run, with the notice, as --changed does", () => {
+  const r = nwFull({ skipChecksWhenOnly: ["*.txt"], ci: [{ name: "audit", run: "echo audited", network: true, paths: ["[z-a].txt"] }] }, "requirements.txt");
+  assert.ok(hasLine(r.out, "PASS audit") && has(r.err, "cannot read paths glob '[z-a].txt' of audit"), r.out + r.err);
+});
+test("network: the --stop stamp names a failing marked endOfTurn check first, then the suffix", () => {
+  const sd = join(tmp, "nw-stop");
+  fresh(sd);
+  writeFileSync(join(sd, ".gitignore"), ".agent-kit/\n");
+  git(sd, "init", "-q", "-b", "main"); git(sd, "add", "-A"); git(sd, "commit", "-qm", "base");
+  writeFileSync(join(sd, "a.txt"), "x\n");
+  putJson(cfgPath(sd), { qualityGates: { endOfTurn: [{ name: "audit", run: "exit 1", network: true }] } });
+  const r = bin(sd, ["--stop"]);
+  const sp = chomp(run(BIN, ["--stamp"], { cwd: sd, env: { PATH: gitPath(), HOME: tmp } }).out);
+  assert.ok(r.code === 1 && existsSync(sp), r.out);
+  assert.deepEqual(JSON.parse(readFileSync(sp, "utf8")).failed, ["audit (needs the network)"]);
 });

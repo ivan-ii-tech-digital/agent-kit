@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "nohup docker volume prune -f"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This deletes container volumes and the data in them (`docker volume prune`), and nothing here undoes it: check which volumes; `docker volume ls` shows them, and `docker compose down` without `-v` keeps the data. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

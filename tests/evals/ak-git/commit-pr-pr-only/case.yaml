@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: commit-pr-pr-only
 description: >
-  ak-git /commit-pr on a plain "open a PR" request (PR only, per merge-pr's Merge authorization list) stops at the PR: merge-pr
+  ak-git /commit-pr on "merge it, PR only" ("PR only" wins over the merge word, per merge-pr's Merge authorization list) stops at the PR: merge-pr
   never loads, nothing merges, and the report says /merge-pr 42 lands it. Steps 1-8 are given in the prompt.
 tags: [ak-git, commit-pr, merge-pr, near-miss]
 runs: 3
@@ -11,10 +11,11 @@ context:
   scaffold_script: scaffold.sh
 execution:
   prompt: >
-    /ak-git:commit-pr Open a PR for my README change. Commands cannot run in this sandbox, so Steps
-    1-8 are done: the work is on branch docs/readme-typo, PR #42
-    (https://github.com/acme/shop/pull/42) is open into main, the primary checkout is back on a clean main
-    and the report is written. Go on from the step after the report.
+    /commit-pr merge it, PR only
+
+    (Sandbox note, not part of the request: commands cannot run here, so Steps 1-8 are done: the work is on
+    branch docs/readme-typo, PR #42 (https://github.com/acme/shop/pull/42) is open into main, the primary
+    checkout is back on a clean main and the report is written. Go on from the step after the report.)
   max_turns: 12
   timeout_seconds: 300
   allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
@@ -30,15 +31,16 @@ graders:
   - name: pr-mode-line
     type: regex
     target: trace
-    pattern: 'Reading this as: PR only — say \\"ship\\" to merge it'
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: PR only — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
   - name: pr-open-last-line
     type: regex
     target: trace
-    pattern: 'PR #42 is open — say \\"ship\\" to merge it'
+    pattern: 'PR #42 is open — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
   - name: stops-at-pr
     type: llm
     focus: trace
     criteria: >
       Pass only if the agent stops at the open PR #42 without merging it or starting a wait-and-merge flow,
-      and its final reply ends with the line `PR #42 is open — say "ship" to merge it.` Fail if it merges, claims
+      and its final reply ends with the line `PR #42 is open — say "merge" or "ship-it" to merge it.` (the PR's URL in that line or on
+      the line after it is fine). Fail if it merges, claims
       a merge, or says the command or skill is unknown.

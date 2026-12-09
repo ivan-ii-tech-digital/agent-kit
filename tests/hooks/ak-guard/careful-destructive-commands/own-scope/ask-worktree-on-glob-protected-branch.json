@@ -5,7 +5,8 @@
     "git init -q -b main {{PROJ}}/repo",
     "git -C {{PROJ}}/repo commit -q --allow-empty -m x",
     "mkdir -p {{PROJ}}/repo/src {{PROJ}}/repo/.claude",
-    "git -C {{PROJ}}/repo worktree add -q -b hotfix/a/b {{PROJ}}/repo/.claude/worktrees/w"
+    "git -C {{PROJ}}/repo worktree add -q -b hotfix/a/b {{PROJ}}/repo/.claude/worktrees/w",
+    "mkdir -p {{PROJ}}/repo/.claude/worktrees/w/.agent-kit && printf '%s\\n' '{\"protectedBranches\":[\"main\",\"hotfix/*\"]}' > {{PROJ}}/repo/.claude/worktrees/w/.agent-kit/config.json"
   ],
   "config": {
     "protectedBranches": [

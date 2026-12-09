@@ -16,7 +16,7 @@ const yaml = join(V, ".change.yaml");
 let base0 = "", c2 = "", h = "";
 s.do(() => { base0 = g(P, "rev-parse", "HEAD"); });
 s.run(progressBin, V);
-s.has("progress: planning is inferred from the files", '"status":"specified","status_source":"inferred"');
+s.has("progress: planning is inferred from the files, on the status list", '"status":"in-refinement","status_source":"inferred","status_stored":"planning"');
 s.has("progress: no Progress line resumes at Phase 4 step 2", '"resume":{"phase":4,"step":"2"}');
 s.has("progress: says so", "Resuming at Phase 4 (step 2): no Progress line");
 s.do(() => {
@@ -125,6 +125,12 @@ s.run(resolver, V);
 s.has("resolver: the CRLF branch without its CR", '"CHANGE_BRANCH":"feat/x",');
 s.run(drift);
 s.exits("drift: no phase 0", 2);
+// both vocabularies: an old word is read onto the status list, a new one as written; backlog is inferred like planning
+for (const [word, want, src] of [["aligned", "refined", "yaml"], ["built", "code-review", "yaml"], ["refined", "refined", "yaml"], ["backlog", "in-refinement", "inferred"], ["blocked", "blocked", "yaml"]]) {
+  s.do(() => w(yaml, `branch: feat/x\nstatus: ${word}\n`));
+  s.run(progressBin, V);
+  s.has(`progress: status ${word} reads ${want}`, `"status":"${want}","status_source":"${src}","status_stored":"${word}"`);
+}
 
 // spec.implement keeps gate-run logs beside the change, ignored, named by their path from the worktree root
 {

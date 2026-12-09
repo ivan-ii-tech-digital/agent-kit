@@ -28,3 +28,20 @@ for (const file of ["plugins/ak-guard/hooks/main.mjs", "plugins/ak-quality/bin/a
     assert.doesNotMatch(readFileSync(`${root}${file}`, "utf8"), /import\s*\{[^}]*\}\s*from\s*"node:module"|\{[^}]*enableCompileCache[^}]*\}\s*=\s*require/);
   });
 }
+
+test("the old hook_* plugin options are titled deprecated and name their hooks.* key", async () => {
+  const { HOOKS, OLD_SWITCHES } = await import(`${root}scripts/lib.canonical.ts`);
+  const ids = new Set(OLD_SWITCHES.map((o) => o.old.toLowerCase()));
+  let n = 0;
+  for (const plugin of ["ak-guard", "ak-quality"]) {
+    const m = JSON.parse(readFileSync(`${root}plugins/${plugin}/.claude-plugin/plugin.json`, "utf8"));
+    for (const [id, o] of Object.entries(m.userConfig ?? {})) {
+      n++;
+      assert.ok(ids.has(id), `${plugin}: ${id} is no old switch of lib's OLD_SWITCHES`);
+      assert.match(o.title, /^deprecated: use hooks\./, `${plugin}: ${id} title`);
+      for (const k of o.title.match(/hooks\.([A-Za-z]+)/g)) assert.ok(HOOKS.some((h) => `hooks.${h.key}` === k), `${plugin}: ${id} names ${k}`);
+      assert.match(o.description, /still read until the next release/, `${plugin}: ${id} description`);
+    }
+  }
+  assert.equal(n, 10);
+});

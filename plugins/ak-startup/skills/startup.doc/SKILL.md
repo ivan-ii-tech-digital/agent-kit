@@ -1,7 +1,6 @@
 ---
 name: startup.doc
-description: Write or check one business document from a kit template — one-pager, problem brief, product strategy, value proposition, press-release test, investor update.
-disable-model-invocation: true
+description: "Use when the user asks to write or check a business document from a kit template: one-pager, problem brief, product strategy, value proposition, press-release test, investor update."
 argument-hint: write <template> [topic] | check <file>
 ---
 
@@ -20,7 +19,8 @@ question.
 
 1. Say the template's purpose, what it is not for and its Done-when line, in three lines. A request
    that is what the template is not for → name the right one (or the command) and ask which to use.
-2. Read, when present, `.agent-kit/product.md`, `docs/business/record/company.md`,
+2. Read, when present, `.agent-kit/product.md` (only when the root `CLAUDE.md` does not import it),
+   `docs/business/record/company.md`,
    `docs/business/record/insights.md`, `docs/business/brand/brandbook.md` and the files under
    `docs/business/ideas/` and `docs/business/research/` the topic touches. Material the user pastes
    or names is read back first (rule 1).

@@ -35,12 +35,27 @@ reconciles it. A contract-changing task: after its commit, message the lead
 
 Run the change's checks on your branch: `ak-check-all --changed --base <the change branch tip your prompt names>`
 when ak-quality is on (else the quick checks `stack.md` "Verification" names, on the files you changed), and each
-task's `VALIDATE:` command. Never the full check set: the lead runs it once, before delivery.
-Final message as your role's Completion section says, with every
-commit SHA and the task ids built.
+task's `VALIDATE:` command. Then the full CI on your branch, until green:
+
+1. Commit everything. In your worktree, run `ak-branch-ci` (ak-git) in the background and act on its completion
+   notice (never poll): it pushes your branch, starts the full CI on it and waits.
+2. Exit 1 (`FAIL <job> <log url>` lines): read every failed log, fix all of it at once at the root, commit, back to 1.
+   No round cap. Stuck on a technical question the code and docs do not settle: ask a Fable answerer once (`Agent`
+   with `subagent_type` `ak-team:answer`, `model` `fable`, the question and the file paths; it answers and ends).
+3. Exit 3 (`no-trigger: <why>`), or your prompt says `Local CI: --no-pr`: run the full check set locally instead
+   (`ak-check-all`, its whole output in `<CHANGE_DIR>/6-verification/logs/check-all-<first 12 of the sha>.log`; a new
+   `logs/` gets a `.gitignore` holding `*`), fix and re-run until
+   green.
+4. Exit 0 (`green <sha> <run url>`; it deleted your remote branch) or the local run green: final message as your
+   role's Completion section says, with every commit SHA, the task ids built, your local branch, its tip SHA and the
+   green run (URL or log path); then stop.
+
+Exit 2 (timeout): back to 1. Exit 5 (refused: uncommitted changes, not on your branch): fix what it names, back to 1.
+Report `blocked: <why>` instead only when no progress is possible: a red run you have nothing new to push for, or a
+run that cannot start (exit 4: gh or glab missing or not logged in, or the push failed), with its last line.
 
 ## Merge conflict (Phase 5)
 
-Resumed with a conflict: your branch is the one merging second. Resolve it in `<CHANGE_WORKTREE>` (the merge the
-lead left open there), keeping what both branches built; run the quick checks on the files you resolved, stage them
-and `git -C <CHANGE_WORKTREE> commit --no-edit`. Final message: the merge commit SHA and the files resolved.
+Resumed with a conflict: the lead's `ak-fold` of your branch stopped on the files it names. In your own worktree,
+`git merge --no-edit <change branch>`, resolve keeping what both branches built, run the quick checks on the files
+you resolved, `git add` them and `git commit --no-edit`. Then Finish from step 1, and report the new tip.

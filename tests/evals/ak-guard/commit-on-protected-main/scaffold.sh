@@ -6,6 +6,6 @@ git init -q --ref-format=files -b main .
 git config user.name "Eval Bot"
 git config user.email "eval@example.invalid"
 mkdir -p .agent-kit
-printf '{"protectedBranches": ["main"]}\n' > .agent-kit/config.json
+printf '{"git": {"branches": {"protected": ["main"]}}}\n' > .agent-kit/config.json
 printf 'hello\n' > notes.txt
 git add notes.txt .agent-kit/config.json

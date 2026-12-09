@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a name that only looks like a secret file",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo x > .env-backup"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

@@ -1,0 +1,34 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/weakened-tests.ts",
+  "description": "A repository with no commit yet. Strict, with a failing qualityGates.endOfTurn: the check fails open, silent.",
+  "setup": [
+    "git init -q -b develop {{PROJ}}",
+    "mkdir -p {{PROJ}}/.tmp {{PROJ}}/tests",
+    "printf 'def test_a(): pass\\n' > {{PROJ}}/tests/test_a.py"
+  ],
+  "config": {
+    "hooks": {
+      "weakenedTests": "strict"
+    },
+    "qualityGates": {
+      "endOfTurn": [
+        {
+          "name": "always-fails",
+          "run": "exit 1"
+        }
+      ]
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "shown": false,
+  "noContext": true
+}

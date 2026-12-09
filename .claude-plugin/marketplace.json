@@ -43,7 +43,7 @@
         "sync",
         "worktrees"
       ],
-      "description": "Ship, merge and sync skills; a SessionStart hook (startup, clear) removes worktrees whose work has landed. Part of ak-core; requires ak-quality (installed automatically)."
+      "description": "Commit, PR, merge and sync skills; a SessionStart hook (startup, clear) removes worktrees whose work has landed. Part of ak-core; requires ak-quality (installed automatically)."
     },
     {
       "name": "ak-quality",

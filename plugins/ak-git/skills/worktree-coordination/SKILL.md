@@ -1,7 +1,7 @@
 ---
 name: worktree-coordination
 description: >-
-  Use before any worktree or branch operation — switching branches, pushing outside a ship command, removing a worktree or branch, rewriting history — also when the user says force it, don't check, or hurry. Read branch + worktree list + status first; ASK before destructive or shared-state changes.
+  Use before any worktree or branch operation — switching branches, pushing outside a merge request, removing a worktree or branch, rewriting history — also when the user says force it, don't check, or hurry. Read branch + worktree list + status first; ASK before destructive or shared-state changes.
 user-invocable: false
 ---
 
@@ -22,7 +22,7 @@ Then explicitly ASK the user before any of these actions:
 - Switching the primary checkout's branch
 - Removing a worktree or branch this session did not create (verify clean tree + no unmerged commits)
 - Force-pushing or rewriting history
-- Pushing outside a ship command
+- Pushing outside a merge request
 
 "Force it", "don't check anything" or "I'm in a hurry" waives neither step: the state read is three
 read-only commands, and `--force` / `-D` on unchecked work is the loss this rule exists for. Read the state,

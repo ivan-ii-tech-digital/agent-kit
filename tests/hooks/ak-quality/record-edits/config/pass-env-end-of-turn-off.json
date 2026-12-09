@@ -1,0 +1,30 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/record-edits.ts",
+  "setup": [
+    "mkdir -p {{PROJ}}/.tmp"
+  ],
+  "config": {
+    "qualityGates": {
+      "endOfTurn": [
+        {
+          "name": "f",
+          "run": "echo boom; exit 1"
+        }
+      ]
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp",
+    "HOOK_END_OF_TURN_CHECKS": "off"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/a.ts"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

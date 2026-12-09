@@ -1,0 +1,29 @@
+{
+  "hook": "plugins/ak-git/bin/ak-cleanup-worktrees",
+  "setup": [
+    "git init -q -b main {{PROJ}}/../primary",
+    "git -C {{PROJ}}/../primary -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/../origin.git",
+    "git -C {{PROJ}}/../primary remote add origin {{PROJ}}/../origin.git",
+    "git -C {{PROJ}}/../primary push -q origin main",
+    "git -C {{PROJ}}/../primary fetch -q origin",
+    "mkdir -p {{PROJ}}/../primary/.agent-kit",
+    "printf '{\"worktrees\": {\"root\": \"%s\"}}\\n' \"$(cd {{PROJ}}/.. && pwd -P)\" > {{PROJ}}/../primary/.agent-kit/config.json",
+    "git -C {{PROJ}}/../primary worktree add -q -b feat/x \"$(cd {{PROJ}} && pwd -P)\" main",
+    "echo y > {{PROJ}}/f",
+    "git -C {{PROJ}} add f",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m wip"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "noContext": true,
+  "env": {
+    "AK_PROC_SOURCE": "none"
+  },
+  "description": "No process info: the session's own unlanded worktree is never reported about itself"
+}

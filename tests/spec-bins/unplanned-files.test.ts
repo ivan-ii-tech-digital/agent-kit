@@ -103,3 +103,43 @@ const mk = (...p: string[]) => mkdirSync(join(...p), { recursive: true });
   s.run(unplanned, TASKS, "nosuch", "HEAD");
   s.exits("a base that is no commit is refused", 2);
 }
+
+// --- directory, glob, comma-list and {a,b} brace entries each cover their files; an unnamed file is still listed ---
+{
+  const s = new Scn();
+  const P = s.at("unplanned3");
+  const TASKS = join(P, "docs/changes/c/5-implementation/tasks.md");
+  let base = "";
+  s.do(() => {
+    g(s.tmp, "init", "-q", "-b", "main", P);
+    mk(P, "docs/changes/c/5-implementation");
+    w(TASKS, L(
+      "- [ ] T001 [US-1] Cases",
+      "  - Create `tests/evals/x/`",
+      "- [ ] T002 [US-1] Fixtures",
+      "  - Modify `tests/hooks/**/*.json`",
+      "- [ ] T003 [US-1] Pair",
+      "  - Modify `src/a.ts`, `src/b.ts`",
+      "  - Modify src/c.ts, src/d.ts",
+      "- [ ] T004 [US-1] Docs",
+      "  - Create `docs/{one,two}.md`"));
+    commit(P, "base");
+    base = g(P, "rev-parse", "HEAD");
+    for (const f of ["tests/evals/x/a/case.yaml", "tests/hooks/g/one.json", "tests/hooks/g/one.txt", "src/a.ts", "src/b.ts",
+      "src/c.ts", "src/d.ts", "src/e.ts", "docs/one.md", "docs/two.md"]) {
+      mk(P, f, "..");
+      writeFileSync(join(P, f), "x\n");
+    }
+    commit(P, "files");
+  });
+  s.use(P);
+  s.run(unplanned, TASKS, () => base, "HEAD");
+  s.exits("an unnamed file is still listed", 1);
+  s.hasnt("a directory entry covers the files under it", "tests/evals/x/a/case.yaml");
+  s.hasnt("a glob entry covers its matches", "tests/hooks/g/one.json");
+  s.has("a glob entry covers only its matches", "tests/hooks/g/one.txt");
+  s.hasnt("a comma list of backticked paths covers each", "src/b.ts");
+  s.hasnt("a bare comma list covers each", "src/d.ts");
+  s.hasnt("a brace entry covers each alternative", "docs/two.md");
+  s.has("a file no entry names is listed", "src/e.ts");
+}

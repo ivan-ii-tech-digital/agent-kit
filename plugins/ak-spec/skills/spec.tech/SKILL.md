@@ -1,7 +1,6 @@
 ---
 name: spec.tech
-description: Spawn the resolved Architect team to investigate one technical topic — architecture, code quality, performance, refactoring, optionally a feature lead — then write the overview. Repo audit is /tech.audit.
-disable-model-invocation: true
+description: "Use when the user asks for a technical investigation of one topic or one change: spawns the resolved Architect team (architecture, code quality, performance, refactoring, optionally a feature lead), then writes the overview. A whole-repo audit is /tech.audit."
 argument-hint: "[<topic>] [<CHANGE_DIR>]"
 ---
 
@@ -108,6 +107,7 @@ Build it from each file's `## Summary` (and the lead's §Recommended Approach wh
 > **Date**: [current date]
 > **Team**: [the agents in team.resolved.json, with folded seats]
 > **Trigger**: `/spec.tech [original query]`
+> **Investigated at**: [`git -C <CHANGE_WORKTREE> rev-parse HEAD` when the architects ran; `/spec.align` and `/spec.implement` re-check the citations against the code changed since]
 
 ## Executive Summary
 
@@ -162,7 +162,7 @@ Findings can cross category lines; with the default seats, route them to avoid d
 
 ## Workflow mode
 
-If the user opted into workflows ("use a workflow"), run the gather engine instead of the dispatch and overview steps. Workflow mode runs only the `spec-tech` workflow: when step 1 picked `spec-tech-feature`, say in one line that its `architect-feature` research lead cannot run inside the gather engine, and use the normal dispatch path. Otherwise: resolve the team with `--via-workflow` added and without small mode (the engine has no paired-role-file slot; Codex seats cannot run inside a Workflow script and the resolver refuses them), then `Workflow({ scriptPath: "<AK_TEAM>/workflows/investigation-gather-engine.js", args: { mode: "investigate", target: "<CHANGE_DIR>", team: <contents of team.resolved.json> } })`. Cleanup still runs; the workflow cannot ask, so afterwards the lead batches open questions per `clarify-first`.
+If the user opted into workflows ("use a workflow"), run the gather engine instead of the dispatch and overview steps. Workflow mode runs only the `spec-tech` workflow: when step 1 picked `spec-tech-feature`, say in one line that its `architect-feature` research lead cannot run inside the gather engine, and use the normal dispatch path. Otherwise: resolve the team with `--via-workflow` added and without small mode (the engine has no paired-role-file slot; Codex seats cannot run inside a Workflow script and the resolver refuses them), then `Workflow({ scriptPath: "<AK_TEAM>/workflows/investigation-gather-engine.js", args: { mode: "investigate", target: "<CHANGE_DIR>", team: <contents of team.resolved.json> } })`. Cleanup still runs; the workflow cannot ask, so afterwards the lead batches open questions per `clarify-first`, and adds the `Investigated at` line of the template above to the engine's `00-overview.md`.
 
 ## Cleanup
 

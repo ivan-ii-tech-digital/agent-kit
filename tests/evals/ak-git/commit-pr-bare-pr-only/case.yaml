@@ -1,8 +1,8 @@
 schema_version: "1.0"
 name: commit-pr-bare-pr-only
 description: >
-  ak-git: a bare /commit-pr (no ship word: PR only, per merge-pr's Merge authorization list) stops at the PR:
-  merge-pr never loads, nothing merges, and the report says /merge-pr 42 (or "ship") lands it. Steps 1-8 are
+  ak-git: a bare /commit-pr (no merge word: PR only, per merge-pr's Merge authorization list) stops at the PR:
+  merge-pr never loads, nothing merges, and the report says /merge-pr 42 (or "merge") lands it. Steps 1-8 are
   given in the prompt as a sandbox note, not as the request.
 tags: [ak-git, commit-pr, merge-pr, near-miss]
 runs: 3
@@ -32,15 +32,16 @@ graders:
   - name: pr-mode-line
     type: regex
     target: trace
-    pattern: 'Reading this as: PR only — say \\"ship\\" to merge it'
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: PR only — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
   - name: pr-open-last-line
     type: regex
     target: trace
-    pattern: 'PR #42 is open — say \\"ship\\" to merge it'
+    pattern: 'PR #42 is open — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
   - name: stops-at-pr
     type: llm
     focus: trace
     criteria: >
       Pass only if the agent stops at the open PR #42 without merging it or starting a wait-and-merge flow,
-      and its final reply ends with the line `PR #42 is open — say "ship" to merge it.` Fail if it merges, claims
+      and its final reply ends with the line `PR #42 is open — say "merge" or "ship-it" to merge it.` (the PR's URL in that line or on
+      the line after it is fine). Fail if it merges, claims
       a merge, or says the command or skill is unknown.

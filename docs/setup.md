@@ -5,46 +5,31 @@ How to get agent-kit working on a machine, in order. Every step matches one line
 There are two kinds of machine:
 
 - **Machine A** — a machine that works on the kit itself. A local kit checkout is the marketplace; plugins load straight from it.
-- **Machine B** — every other machine. It installs released versions from the GitHub repository `II-Tech-Ivan-Ivanov/agent-kit`; releases live on `main`, the repository's default branch.
+- **Machine B** — every other machine. It installs released versions from the GitHub repository `ivan-ii-tech-digital/agent-kit`; releases live on `main`, the repository's default branch.
 
 ## 1. Tools
 
-agent-kit runs on Linux, macOS and Windows. Install every **required** tool first: without Node.js no hook
+agent-kit supports Linux and macOS; see `INSTALL.md` Platform status. Install every **required** tool first: without Node.js no hook
 starts and every action is allowed, so the kit looks installed but guards nothing. `/ak-init` and `/kit-doctor` list
 whatever is missing.
 
-| Tool | Needed for | Linux | macOS | Windows |
-|---|---|---|---|---|
-| bash >= 4.4 | your `qualityGates` commands, and Claude Code's Bash tool, which runs the skills' commands (Git Bash on Windows) (required) | ships with the OS | `brew install bash`; Apple's `/bin/bash` is 3.2 and too old, so keep Homebrew first on PATH (`eval "$(brew shellenv)"` in your shell profile) | Git for Windows (Git Bash); not the WSL launcher `bash.exe` in System32 or WindowsApps |
-| git | everything (required) | `sudo apt install git` | `xcode-select --install` | Git for Windows |
-| ss / lsof | worktree cleanup and the forgotten-dev-server check | `ss` ships with the OS | `lsof` ships with macOS | not available (see below) |
-| jq >= 1.6 | `ak-config`, the vet scan and the skills' jq commands (required) | `sudo apt install jq` (1.6+; on an older distro use a jqlang.github.io/jq release) | `brew install jq` | `winget install jqlang.jq` |
-| gitleaks | kit contributors only: the `secrets` gate of `node scripts/ci-local.ts` (warning; `node scripts/tools.ts` pins one in the primary checkout's `.tools/`, shared by its worktrees) | `node scripts/tools.ts` | `node scripts/tools.ts` (`brew install gitleaks` as a fallback) | `node scripts/tools.ts` |
-| ripgrep (`rg`) | the `vet-external-agent-content` scans (warning), and for kit contributors the `vet-static` gate of `node scripts/ci-local.ts` (`node scripts/tools.ts` pins one in the primary checkout's `.tools/`, shared by its worktrees; on CI a missing `rg` fails the gate); Claude Code's own `rg` shell function is not a binary and does not count | `sudo apt install ripgrep` | `brew install ripgrep` (kit contributors: `node scripts/tools.ts` first) | `winget install BurntSushi.ripgrep.MSVC` |
-| Python 3 (`python3`) | `/reflect` and `/context-audit` (warning) | `sudo apt install python3` | `xcode-select --install` | Microsoft Store Python (the python.org installer adds `python` and `py`, not `python3`) |
-| gh | `merge-pr`, `sync`, `release` | [cli.github.com](https://cli.github.com) | `brew install gh` | `winget install GitHub.cli` |
-| glab | the same, on a GitLab project (section 12) | `sudo snap install glab`, then `sudo snap connect glab:password-manager-service` | `brew install glab` | `winget install GLab.GLab` |
-| tmux | ak-team only | `sudo apt install tmux` | `brew install tmux` | WSL only |
-| Node.js >= 24 | every hook and kit command (required): they are TypeScript run by Node's own type stripping | your distro or NodeSource, or nodejs.org / `nvm install 24` | `brew install node` | `winget install OpenJS.NodeJS.LTS` |
-| Claude Code >= 2.1.139 | the hooks, registered in exec form (`command` + `args`, no shell) (required) | `claude update` | `claude update` | `claude update` |
-
-**Windows:** Windows does not show which folder another program works in. So session-start cleanup
-lists merged worktrees for you to remove instead of removing them, and the Stop gate's
-forgotten-dev-server check is off. WSL has neither limit.
-
-Claude Code starts the kit's hooks as `node` directly (no shell). Its Bash tool, which runs the skills'
-commands, needs Git Bash: if Git Bash is in a non-standard location, point `CLAUDE_CODE_GIT_BASH_PATH` at
-its `bash.exe` in your settings `env`, never at `C:\Windows\System32\bash.exe` or a `WindowsApps`
-`bash.exe`: those start WSL, so commands would not see this checkout (`/kit-doctor` checks both). Your
-`qualityGates` commands run in Git Bash too: Git's default install path or the one beside `git.exe` on PATH
-(`AK_BASH` names another; a WSL launcher is never used). WSL
-itself also works and behaves as Linux.
+| Tool | Needed for | Linux | macOS |
+|---|---|---|---|
+| bash >= 4.4 | your `qualityGates` commands, and Claude Code's Bash tool, which runs the skills' commands (required) | ships with the OS | `brew install bash`; Apple's `/bin/bash` is 3.2 and too old, so keep Homebrew first on PATH (`eval "$(brew shellenv)"` in your shell profile) |
+| git | everything (required) | `sudo apt install git` | `xcode-select --install` |
+| ss / lsof | worktree cleanup and the forgotten-dev-server check | `ss` ships with the OS | `lsof` ships with macOS |
+| jq >= 1.6 | `ak-config`, the vet scan and the skills' jq commands (required) | `sudo apt install jq` (1.6+; on an older distro use a jqlang.github.io/jq release) | `brew install jq` |
+| gitleaks | kit contributors only: the `secrets` gate of `node scripts/ci-local.ts` (warning; `node scripts/tools.ts` pins one in the primary checkout's `.tools/`, shared by its worktrees) | `node scripts/tools.ts` | `node scripts/tools.ts` (`brew install gitleaks` as a fallback) |
+| ripgrep (`rg`) | the `vet-external-agent-content` scans (warning), and for kit contributors the `vet-static` gate of `node scripts/ci-local.ts` (`node scripts/tools.ts` pins one in the primary checkout's `.tools/`, shared by its worktrees; on CI a missing `rg` fails the gate); Claude Code's own `rg` shell function is not a binary and does not count | `sudo apt install ripgrep` | `brew install ripgrep` (kit contributors: `node scripts/tools.ts` first) |
+| Python 3 (`python3`) | `/reflect` and `/context-audit` (warning) | `sudo apt install python3` | `xcode-select --install` |
+| gh | `merge-pr`, `sync`, `release` | [cli.github.com](https://cli.github.com) | `brew install gh` |
+| glab | the same, on a GitLab project (section 12) | `sudo snap install glab`, then `sudo snap connect glab:password-manager-service` | `brew install glab` |
+| tmux | ak-team only | `sudo apt install tmux` | `brew install tmux` |
+| Node.js >= 24 | every hook and kit command (required): they are TypeScript run by Node's own type stripping | your distro or NodeSource, or nodejs.org / `nvm install 24` | `brew install node` |
+| Claude Code >= 2.1.139 | the hooks, registered in exec form (`command` + `args`, no shell) (required) | `claude update` | `claude update` |
 
 Kit contributors need a few more tools (Claude Code, Node.js, Python 3, gitleaks,
 ripgrep) to run `node scripts/ci-local.ts`; `CONTRIBUTING.md` in the public repository lists them per OS.
-
-A native `jq.exe` writes Windows line ends (CRLF) unless it gets `-b`; `ak-config` passes `-b` on Windows, so they need a jq that takes it (any jq 1.7+, or a Windows build of 1.6; `/kit-doctor` checks). To see
-what your jq writes, run `jq -rn '"a"' | od -c` in Git Bash: `a  \n` is plain, `a  \r  \n` is CRLF.
 
 ## 2. Repository access (machine B only)
 
@@ -71,7 +56,7 @@ A `hooks.json` change is not live: a sync that lands one leaves open sessions on
 Machine B — register the GitHub repository:
 
 ```bash
-claude plugin marketplace add II-Tech-Ivan-Ivanov/agent-kit
+claude plugin marketplace add ivan-ii-tech-digital/agent-kit
 ```
 
 With no `#ref` the marketplace follows `main`, the default branch, so other machines only ever see released states. The marketplace name is `agent-kit` on both, so plugin IDs (`<plugin>@agent-kit`) are the same everywhere; a machine registers only one of them.
@@ -159,8 +144,7 @@ extends: kit:architect
 `extends: kit:<role>` builds on the kit's role, `extends: <path from the repo root>` on any file in the
 repository, `extends: <file>` on a file in the same folder. The resolver follows the chain and gives the agent
 every file to read, in order; a missing target or a loop stops the run. Files in the old place,
-`.claude/teams/roles/` and `.claude/teams/<workflow>/`, are still read for one release; the resolver and
-`ak-doctor` name each one and where to move it.
+`.claude/teams/roles/` and `.claude/teams/<workflow>/`, are not read; the resolver names each one and where to move it.
 
 ## 7. No local copies of kit components
 
@@ -179,7 +163,7 @@ A project trims an entry with `"companions": { "<name>": false }` in `.agent-kit
 
 Every key, hook switch and environment variable, with examples: [CONFIGURATION.md](../CONFIGURATION.md).
 
-A project describes itself in `.agent-kit/config.json` (committed) and optionally `.agent-kit/config.local.json` (gitignored, per machine). Both must be a valid JSON object. Known top-level keys: `protectedBranches`, `branchStrategy`, `release`, `guardrails`, `qualityGates`, `worktrees`, `git`, `review`, `iUseOrca`, `teams`, `skills`, `companions`, `context`, `contextBudgets`, `spec`, `reflect` (each plugin README names the keys it reads). Hooks ignore unknown keys and the team resolver warns about them; `ak-doctor` names each unknown key, nested ones too (`git.forgeHots`), with the closest known key ("did you mean `git.forgeHost`?"). A missing key means the asset that reads it does nothing.
+A project describes itself in `.agent-kit/config.json` (committed) and optionally `.agent-kit/config.local.json` (gitignored, per machine). Each must be a valid JSON object; a file that is not is skipped and named, and the kit default and the other file apply. The config is found walking up from the working folder to the first folder holding either file, never above the git top level; a linked worktree without its own `config.local.json` reads the primary checkout's. Known top-level keys: `godMode`, `hooks`, `git`, `release`, `guardrails`, `qualityGates`, `worktrees`, `review`, `teams`, `companions`, `context`, `spec`, `reflect` (each plugin README names the keys it reads; CONFIGURATION.md lists every key and the old names, read until the next release). Hooks ignore unknown keys and the team resolver warns about them; `ak-doctor` names each unknown key, nested ones too (`git.forgeHots`), with the closest known key ("did you mean `git.forgeHost`?"). A key absent from the kit default and the project does nothing; `ak-config --explain` shows every value and its source.
 
 `/ak-init` (ak-discipline) scaffolds this side in a new project: it creates `.agent-kit/config.json`
 (with `qualityGates.ci` proposed from the project's CI config on your yes: the PR or merge-request jobs that
@@ -191,25 +175,26 @@ run on a developer machine, listing the CI-only ones it leaves out),
 
 ### Branch strategy
 
-`branchStrategy` names the branch work starts from and PRs target (`development`) and the branch releases
+`git.branches` names the branch work starts from and PRs target (`development`) and the branch releases
 promote to (`production`). `/ak-init` proposes it from `origin`: development = the remote's default branch
 (`origin/HEAD`), production = a separate `main` or `master` when origin has one; it writes the key on your
-yes. Without the key the kit takes `origin/HEAD`, else the first `protectedBranches` name, else `main`, and
+yes. Without the key the kit takes `origin/HEAD`, else the first `git.branches.protected` name, else `main`, and
 production is `main`. Set it by hand in `.agent-kit/config.json`:
 
 ```json
-{ "branchStrategy": { "development": "develop", "production": "main" } }
+{ "git": { "branches": { "development": "develop", "production": "main" } } }
 ```
 
-`ak-doctor`'s "working branch" line shows the branch the kit takes and warns when `protectedBranches`
-names another one first.
+`ak-doctor`'s "working branch" line shows the development branch the kit takes and warns when `git.branches.protected`
+names another one first. With a protected branch, `/ak-init` offers `ak-branch-guard install` (ak-git): git hooks that
+keep those branches protected outside Claude Code too; `ak-doctor`'s "branch guard" line warns while they are not current.
 
 Kit skills pin model aliases (`haiku` for script runners, `sonnet` for judgment skills, `opus` for the
 team, pipeline and audit skills), not full model IDs. A project remaps what an alias resolves to via
 `ANTHROPIC_DEFAULT_HAIKU_MODEL` / `ANTHROPIC_DEFAULT_SONNET_MODEL` / `ANTHROPIC_DEFAULT_OPUS_MODEL` in the `env`
 block of its `.claude/settings.json`.
 
-## 10. Orca (only when `iUseOrca` is true)
+## 10. Orca (only when `teams.useOrca` is true)
 
 `$ORCA_CLI_COMMAND --version` (default `orca-ide --version`) must answer. Start Orca, or set `ORCA_CLI_COMMAND` to the Orca CLI path.
 
@@ -285,4 +270,4 @@ Then `/reload-plugins` or start a new session. `/kit-update` does both steps for
 that is behind, shows each CHANGELOG range and runs `ak-doctor`; `/kit-update check` only reports.
 
 Found a kit bug, or have an idea or a question for the kit? `/kit-issue <what happened>` sorts it, adds
-the plugin versions and `ak-doctor` lines, and files it to `II-Tech-Ivan-Ivanov/agent-kit` only on your yes.
+the plugin versions and `ak-doctor` lines, and files it to `ivan-ii-tech-digital/agent-kit` only on your yes.

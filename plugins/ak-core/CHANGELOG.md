@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 (2026-12-09)
+
+### Changed
+
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+
 ## 0.1.1 (2026-12-02)
 
 ### Changed

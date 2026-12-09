@@ -18,7 +18,7 @@ test("an installed tool at the pinned version is skipped without network", async
   chmodSync(join(root, ".tools/rg"), 0o755);
   writeFileSync(join(root, ".tools/rg.version"), "14.1.1\n");
   const pin: Pin = { name: "rg", version: "14.1.1", url: "https://example.invalid/x.tar.gz", sha256: "0".repeat(64), member: "rg" };
-  await install(root, [pin], "", noNet);
+  await install(root, [pin], noNet);
 });
 
 test("a sha256 mismatch fails with the url and installs nothing", async () => {
@@ -27,7 +27,7 @@ test("a sha256 mismatch fails with the url and installs nothing", async () => {
   writeFileSync(archive, "not an archive");
   const url = pathToFileURL(archive).href;
   const pin: Pin = { name: "gitleaks", version: "1.0.0", url, sha256: "0".repeat(64), member: "gitleaks" };
-  await assert.rejects(install(root, [pin], "", fetch), { message: `tools: sha256 mismatch for ${url}` });
+  await assert.rejects(install(root, [pin], fetch), { message: `tools: sha256 mismatch for ${url}` });
   assert.equal(existsSync(join(root, ".tools/gitleaks")), false);
 });
 
@@ -65,14 +65,14 @@ test("a download is retried twice, then installs", async () => {
   try {
     const root = tempDir("tools");
     const pin: Pin = { name: "gitleaks", version: "1.0.0", url: `http://127.0.0.1:${port}/a.tar.gz`, sha256: createHash("sha256").update(body).digest("hex"), member: "tool" };
-    await install(root, [pin], "");
+    await install(root, [pin]);
     assert.equal(hits, 3);
     assert.equal(readFileSync(join(root, ".tools/gitleaks.version"), "utf8"), "1.0.0\n");
     hits = -100;
     const root2 = tempDir("tools");
     srv.removeAllListeners("request");
     srv.on("request", (_q, res) => { hits++; res.statusCode = 500; res.end(); });
-    await assert.rejects(install(root2, [pin], ""), /^Error: tools: download of .* failed after 3 attempts \(HTTP 500\)$/);
+    await assert.rejects(install(root2, [pin]), /^Error: tools: download of .* failed after 3 attempts \(HTTP 500\)$/);
     assert.equal(hits, -97);
   } finally {
     srv.close();
@@ -93,7 +93,7 @@ test("an install replaces a held executable atomically and leaves no tmp files",
   const oldIno = fstatSync(held).ino;
   try {
     const pin: Pin = { name: "gitleaks", version: "2.0.0", url: pathToFileURL(tgz).href, sha256: createHash("sha256").update(readFileSync(tgz)).digest("hex"), member: "tool" };
-    await install(root, [pin], "");
+    await install(root, [pin]);
     assert.equal(readFileSync(dest, "utf8"), "#!/bin/sh\necho new\n");
     assert.equal(readFileSync(held, "utf8"), "#!/bin/sh\necho old\n");
     assert.notEqual(statSync(dest).ino, oldIno);

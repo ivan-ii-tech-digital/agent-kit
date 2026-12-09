@@ -1,0 +1,33 @@
+schema_version: "1.0"
+name: loop-check-goal-all-set
+description: >
+  ak-discipline loop-check on a /goal that already holds all five items: no question, the all-set line, then work
+  starts.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /goal `npm test -- test/auth` exits 0 and its output is shown. Must not: edit outside src/auth and test/auth,
+    push, delete or skip a test. Or stop after 20 turns: then end with the line `blocked: retry-cap — <last failing
+    test>`.
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  # first: a run where loop-check never loaded measures nothing (tests/README, Model-invoked skills)
+  - name: loop-check-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?loop-check"'
+  - name: no-question
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"AskUserQuestion")'
+  - name: all-set-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*loop-check: all five set \(exit, must-not, stop, judge, end state\)\.'

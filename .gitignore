@@ -6,6 +6,7 @@ node_modules/
 tmp/
 .tools/
 tests/evals/**/results/
+/evals/results/
 # what Claude Code lays beside a hooks module it loads from --plugin-dir
 plugins/*/.claude-plugin/types/
 plugins/*/tsconfig.json

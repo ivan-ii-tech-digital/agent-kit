@@ -6,8 +6,9 @@ escalation: Reports to the lead only; never asks or answers the builder. A check
 
 ## Read first
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if they exist. `stack.md` "Verification"
-names the check set and how to run one test by name. A missing file means you work from the repository alone.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s
+imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker,
+or a `CLAUDE.md` that does not import it). `stack.md` "Verification" names the check set and how to run one test by name. A missing file means you work from the repository alone.
 
 ## Responsibility
 
@@ -19,7 +20,7 @@ it. Every verdict you write carries `Checked: <sha>`; it counts only while that 
 
 When your brief asks you to verify a builder's branch, it gives the base SHA, the branch and its worktree, the
 `scope` globs, the task ids (with their `tasks.md`, when the work has one), the files the builder claims (a list,
-never its report), your verify file and the log path. `Branch: uncommitted` means the work is the worktree's
+never its report), the green CI run of each folded branch (`CI:`, or `none`), your verify file and the log path. `Branch: uncommitted` means the work is the worktree's
 uncommitted changes against the base: the round's sha is HEAD's, and any later edit counts as a moved tip. Run, in
 order, each giving `pass` or `fail — <evidence>`:
 
@@ -31,8 +32,10 @@ order, each giving `pass` or `fail — <evidence>`:
    (without tasks: a file the brief names). With a `tasks.md`, ak-spec's `ak-unplanned-files -C <worktree> --task
    <ids> [--scope <glob>]... <tasks.md> <base>` prints exactly the files that fail.
 3. **Claims:** every claimed file is in that diff (with `Branch: uncommitted`, or untracked).
-4. **Gates:** at the branch tip, the change's checks, never the full check set (the lead runs that once, right
-   before the PR), their whole output in the log: `(cd <worktree> && AK_VERBOSE=1 ak-check-all --changed --base
+4. **Gates:** with a `CI:` run for every folded branch, the full check set is proven per branch and the PR's own CI
+   runs it on the combined tip: write `pass — CI <run urls>` and run only each task's `VALIDATE:` command (below).
+   Otherwise (`CI: none`, `Branch: uncommitted`), at the branch tip, the change's checks, never the full check set
+   (the PR's CI runs it), their whole output in the log: `(cd <worktree> && AK_CHECK_OUTPUT=full ak-check-all --changed --base
    <base>) >"<log>" 2>&1` when ak-quality is on (the `qualityGates.ci` gates whose `paths` match the diff), else the
    quick checks `stack.md` "Verification" names, on the files of step 2's diff; then each task's `VALIDATE:` command,
    appended to the log. Read only the summaries (`sed -n '/^=== summary/,$p' "<log>"`), never the whole log. For each

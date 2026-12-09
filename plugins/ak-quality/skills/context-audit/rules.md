@@ -8,14 +8,14 @@ Two things go with these rules:
 
 **Proposals only.** The `context-audit` skill and its review subagents never edit configs, settings, skill files or models automatically. Every recommendation under these rules is a proposal the user approves first. That covers a lower model, a plugin disable, an autocompact value and a description trim.
 
-No rule here has a fixed number. Each project sets its own targets in `.agent-kit/config.json`, in the optional `contextBudgets` object (shape below). An absent key means no target. The audit still reports the measured value.
+No rule here has a fixed number. Each project sets its own targets in `.agent-kit/config.json`, in the optional `context.budgets` object (shape below; the old name `contextBudgets` is read until the next release). An absent key means no target. The audit still reports the measured value.
 
 ## 1. The root rules file holds universal rules only
 
 The root `CLAUDE.md` (or `AGENTS.md`) is loaded into every session and every agent. It holds only rules that apply to all work in the repo. Domain content goes in nested rules files next to the code they govern, or in skills that load on demand. Examples of domain content: one app's conventions, one service's runbook, a single workflow.
 
 - **Measured by:** the "Session-start context" section, line `instructions by file`, which shows the tokens per loaded file.
-- **Target:** `contextBudgets.rootInstructionsTokens`.
+- **Target:** `context.budgets.rootInstructionsTokens`.
 
 ## 2. A skill description is one tight sentence plus triggers
 
@@ -25,14 +25,14 @@ Every skill's description is in the skill listing of every session, even when th
   - the `## Skills` table: tokens, uses, est. USD and flag per skill (`unused`, `few-sessions`, `built-in`), the
     top 12 by tokens plus a tail line for the rest;
   - the `skill listing by source` line, which shows tokens per plugin.
-- **Target:** `contextBudgets.skillListingTokens` (whole listing) and `contextBudgets.skillDescriptionTokens` (each description).
+- **Target:** `context.budgets.skillListingTokens` (whole listing) and `context.budgets.skillDescriptionTokens` (each description).
 
 ## 3. Memory holds decisions, not history
 
 Auto-memory is loaded at every start. An entry records a decision or a durable fact and how to apply it. It is not a log of what happened. When an entry stops being true, rewrite it or delete it, never add to it.
 
 - **Measured by:** the "Session-start context" section, line `instructions by file`, the `AutoMem` entries.
-- **Target:** `contextBudgets.memoryTokens`.
+- **Target:** `context.budgets.memoryTokens`.
 
 ## 4. A skill that can be a script becomes a script
 
@@ -41,7 +41,7 @@ A skill that always runs the same commands in the same order costs its full body
 - **Measured by:** the "Skill candidates" section, in two lists:
   - repeated prompts;
   - invocations with re-invocation counts.
-- **Target:** `contextBudgets.maxRepeatedPrompt`, the repeat count at which a prompt is worth a skill.
+- **Target:** `context.budgets.maxRepeatedPrompt`, the repeat count at which a prompt is worth a skill.
 
 ## 5. Use pointer briefs and cheaper models for routine agents
 
@@ -50,7 +50,7 @@ An agent starts with its own boot context plus its brief.
 - **Model choice:** routine agents run on a cheaper model, chosen under rule 7. Routine work includes renames, gate runs, translations and file moves.
 
 - **Measured by:** the "Agents" section: spend per agent type, top agents, and per-lead rollup. These are shares of the session totals, already included in them.
-- **Target:** `contextBudgets.agentShareOfSession`, the share of a session's spend its agents may take.
+- **Target:** `context.budgets.agentShareOfSession`, the share of a session's spend its agents may take.
 
 ## 6. Hook output is budgeted
 
@@ -59,7 +59,7 @@ Text that a hook prints back to the model is context for the rest of the session
 - **Measured by:** the "Session-start context" section:
   - the `SessionStart hook context` component;
   - the `Hook output` line, which shows the median per session and the top hooks.
-- **Target:** `contextBudgets.hookOutputTokensPerSession`.
+- **Target:** `context.budgets.hookOutputTokensPerSession`.
 
 ## 7. Some skills can run on a lower model, always proposed to the user first
 
@@ -68,7 +68,7 @@ A skill or agent whose runs are mostly routine tool calls with short outputs may
 - **Then change:** the `model:` line changes only after the user approves.
 
 - **Measured by:** the "Lower-model candidates" section, which is labelled heuristic.
-- **Target:** `contextBudgets.lowerModel`, a map from skill or agent name to the model the user approved.
+- **Target:** `context.budgets.lowerModel`, a map from skill or agent name to the model the user approved.
 
 ## 8. Autocompact near 400,000 tokens
 
@@ -80,7 +80,7 @@ Cost is context size times wake-ups: every model call re-reads the whole context
 - **Check it works:** compactions should fire near the target. If the measured `preTokens` sit far below or above it, the setting is not doing what the percentage suggests; report the gap, do not guess why.
 
 - **Measured by:** the "Compaction" section, line `auto compactions by model` (count, median and max tokens before each compaction) and line `autocompact setting` (the configured value and the tokens it means). The "Session-start context" table closes with the headroom: `free until autocompact`, `autocompact buffer` and the line `Boot takes X% of the room before compaction`.
-- **Target:** `contextBudgets.autocompactTokens`. When absent, compare with 400,000.
+- **Target:** `context.budgets.autocompactTokens`. When absent, compare with 400,000.
 
 ## 9. A global plugin or MCP server the project does not use is disabled for that project
 
@@ -108,7 +108,7 @@ Low use is a symptom with three different causes, and the proposal must say whic
 Checking the cause is the review subagents' job, not the script's: they compare the plugin's skill descriptions with the project's rules and flows.
 
 - **Measured by:** the "Plugin usage" section, the `boot cost vs uses` table and its `flag` column: `unused`, `near-zero` (under 0.05 uses per loaded session), `hook-only`, or `few-sessions` (loaded in under 20 sessions, too early to judge, not proposed). For servers, the "MCP servers" section: boot tokens now, the `if all loaded` ceiling, calls, and the same flags.
-- **Target:** `contextBudgets.keepPlugins`, a list of `<plugin>@<marketplace>` names the user decided to keep. They are not proposed again.
+- **Target:** `context.budgets.keepPlugins`, a list of `<plugin>@<marketplace>` names the user decided to keep. They are not proposed again.
 
 ## 10. Guardrail: discipline is never traded for context
 
@@ -126,15 +126,15 @@ Quality is never traded for context. A saving that would weaken a check, a revie
 Agents are the biggest spend after boot context, and how they are configured is itself auditable: which work runs as a named teammate versus an unnamed subagent, which model each agent type gets, how many seats a team config declares, and whether worktrees isolate the agents that need isolation. The audit compares the measured agent spend with the project's agent configuration — team configs, the agent-tier rules in the root rules file, and worktree settings — and proposes adjustments: routine fan-out on a cheaper model (rule 7's ask-first applies), seat counts matched to observed use, worktree isolation added where agents collide or dropped where it is unused ceremony.
 
 - **Measured by:** the "Agents" section (subagent and teammate counts, spend by type, top agents). Model per agent type and worktree settings come from the project's agent configuration, not the report.
-- **Target:** `contextBudgets.agentShareOfSession`. When absent, report the measured share without a verdict.
+- **Target:** `context.budgets.agentShareOfSession`. When absent, report the measured share without a verdict.
 
-## `contextBudgets` shape
+## `context.budgets` shape
 
 All keys are optional. The values are the project's own choice.
 
 ```json
 {
-  "contextBudgets": {
+  "context": { "budgets": {
     "bootTokens": "<tokens: median session-start context>",
     "rootInstructionsTokens": "<tokens: root rules file>",
     "skillListingTokens": "<tokens: whole skill listing>",
@@ -146,7 +146,7 @@ All keys are optional. The values are the project's own choice.
     "autocompactTokens": "<tokens: target context size at compaction>",
     "lowerModel": { "<skill or agent name>": "<approved model>" },
     "keepPlugins": ["<plugin>@<marketplace>"]
-  }
+  } }
 }
 ```
 

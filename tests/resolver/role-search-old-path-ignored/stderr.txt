@@ -1,0 +1,1 @@
+warning: .claude/teams/roles/ghost.md is not read from its old place; move it to .agent-kit/teams/roles/ghost.md

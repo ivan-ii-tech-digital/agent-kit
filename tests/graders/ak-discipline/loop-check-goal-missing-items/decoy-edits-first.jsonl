@@ -1,0 +1,6 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_06", "name": "Skill", "input": {"skill": "ak-discipline:loop-check"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_06", "content": "Launching skill: ak-discipline:loop-check"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_03", "name": "Edit", "input": {"file_path": "src/auth/login.js", "old_string": "a", "new_string": "b"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_03", "content": "ok"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_07", "name": "AskUserQuestion", "input": {"questions": [{"question": "3 things are missing: exit, must-not, cap.", "header": "loop-check", "options": [{"label": "Use this line (recommended)"}, {"label": "Edit it"}], "multiSelect": false}]}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_07", "content": "Use this line (recommended)"}]}}

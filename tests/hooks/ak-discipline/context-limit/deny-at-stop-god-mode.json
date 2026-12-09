@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-discipline/src/hooks/context-limit.ts",
+  "description": "godMode keeps context-limit: past stop still denies",
+  "config": {
+    "context": {
+      "warnTokens": 600000,
+      "stopTokens": 700000
+    },
+    "godMode": true
+  },
+  "setup": [
+    "mkdir -p t && printf '%s\\n' '{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 2, \"cache_creation_input_tokens\": 1000, \"cache_read_input_tokens\": 0}}}' '{\"type\": \"user\", \"message\": {\"content\": \"tool result\"}}' '{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 2, \"cache_creation_input_tokens\": 1000, \"cache_read_input_tokens\": 708998}}}' '{\"type\": \"user\", \"message\": {\"content\": \"tool result\"}}' > t/s.jsonl"
+  ],
+  "payload": {
+    "hook_event_name": "PreToolUse",
+    "session_id": "s",
+    "transcript_path": "{{PROJ}}/t/s.jsonl",
+    "cwd": "{{PROJ}}",
+    "tool_name": "Agent",
+    "tool_input": {
+      "prompt": "x"
+    }
+  },
+  "expect": "deny",
+  "reasonContains": "/ak-resume"
+}

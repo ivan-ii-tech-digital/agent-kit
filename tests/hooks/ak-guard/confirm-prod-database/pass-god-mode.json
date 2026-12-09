@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/confirm-prod-database.ts",
+  "config": {
+    "guardrails": {
+      "productionDatabases": [
+        {
+          "toolPattern": "^mcp__db__(apply_migration|execute_sql|deploy_function)$",
+          "projectRefs": [
+            "prodref123"
+          ]
+        }
+      ]
+    },
+    "godMode": true
+  },
+  "payload": {
+    "tool_name": "mcp__db__apply_migration",
+    "tool_input": {
+      "project_id": "prodref123",
+      "name": "m",
+      "query": "ALTER TABLE x ADD c int"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "description": "godMode: a production-database write passes"
+}

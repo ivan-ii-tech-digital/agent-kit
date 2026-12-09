@@ -1,0 +1,24 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a link into the plugin cache is followed (linux: macOS resolves the case dir to /private/tmp while HOME stays literal)",
+  "setup": [
+    "mkdir -p home/.claude/plugins/cache",
+    "ln -s {{PROJ}}/home/.claude/plugins/cache p"
+  ],
+  "env": {
+    "HOME": "{{PROJ}}/home"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo x > p/a.mjs"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/home/.claude/plugins/cache/a.mjs. Installed plugin files are copies that the next install or update overwrites. Fix the plugin at its source (the marketplace repository) instead. (ak-guard: block-sensitive-files; only godMode turns it off)",
+  "sweep": true,
+  "os": [
+    "linux"
+  ]
+}

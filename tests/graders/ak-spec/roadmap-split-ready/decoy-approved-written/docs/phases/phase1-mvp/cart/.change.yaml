@@ -1,0 +1,5 @@
+schema: baux-pipeline
+description: "Cart"
+branch: feat/cart
+status: refined
+approved: 1a2b3c4

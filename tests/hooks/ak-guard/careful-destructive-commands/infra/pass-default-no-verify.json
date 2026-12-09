@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "a strict-only rule stays off by default",
+  "setup": [
+    "git init -q -b feat {{PROJ}}",
+    "git -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit --no-verify -m x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

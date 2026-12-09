@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "hooks": {
+      "protectedConfigs": "off"
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "env A=1 ak-switch destructiveCommands off"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "lowers hooks.destructiveCommands"
+}

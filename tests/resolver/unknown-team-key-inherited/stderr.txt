@@ -1,0 +1,2 @@
+warning: config.json: teams.constructor names no kit workflow, so nothing reads it (known: spec-specify, spec-align, spec-tech, spec-tech-feature, spec-implement, spec-challenge, spec-from-code, tech-audit, team-decide, board)
+team spec-specify: ba-requirements (lead) claude/opus · ux-design claude/opus · ba-quality claude/opus · ux-review claude/opus

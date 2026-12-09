@@ -1,10 +1,10 @@
 {
   "name": "ak-git",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "engines": {
     "claude-code": ">=2.1.139"
   },
-  "description": "Ship, merge and sync commands; a SessionStart hook (startup, clear) removes worktrees whose work has landed",
+  "description": "Commit, PR, merge and sync commands; a SessionStart hook (startup, clear) removes worktrees whose work has landed",
   "dependencies": [
     "ak-quality@agent-kit"
   ],
@@ -13,8 +13,8 @@
     "name": "II-Tech Digital"
   },
   "license": "MIT",
-  "homepage": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
-  "repository": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
+  "homepage": "https://github.com/ivan-ii-tech-digital/agent-kit",
+  "repository": "https://github.com/ivan-ii-tech-digital/agent-kit",
   "keywords": [
     "commit-pr",
     "merge-pr",

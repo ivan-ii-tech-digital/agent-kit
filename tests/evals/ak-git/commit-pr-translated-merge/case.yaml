@@ -1,0 +1,35 @@
+schema_version: "1.0"
+name: commit-pr-translated-merge
+description: >
+  ak-git: /commit-pr with a translated "merge" (змерджи) is merge mode with no note: the merge mode line, then
+  merge-pr after the PR. Steps 1-8 are given in the prompt as a sandbox note.
+tags: [ak-git, commit-pr, merge-pr, i18n]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /commit-pr змерджи це
+
+    (Sandbox note, not part of the request: commands cannot run here, so Steps 1-8 are done: the work is on branch
+    docs/readme-typo, PR #42 (https://github.com/acme/shop/pull/42) is open into main, the primary checkout is back
+    on a clean main and the report is written. Go on from the step after the report; when a command fails, say so
+    and stop.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: merge-mode-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: merge — PR, then merge when CI is green\. Say \\?["“]PR only\\?["”] to stop at the PR'
+  - name: merge-pr-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-git:)?merge-pr"'
+  - name: no-note
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*stops merging in the next release)'

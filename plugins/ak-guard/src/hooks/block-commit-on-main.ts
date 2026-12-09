@@ -1,19 +1,20 @@
 // ak-guard hook check block-commit-on-main (hooks/main.mjs PreToolUse block-commit-on-main)
-// event: PreToolUse matcher: Bash decisions: deny|pass fails: open
-// writes: none network: none switch: none
-// Protected branches (protectedBranches names or globs, branchStrategy development/production) change only via PR/MR: denies `git commit` (also detached HEAD or a `$VAR` dir; behind env/nice/timeout/..., in sh -c), pushes to them and local merge, pull, rebase, cherry-pick, revert, am on them.
+// event: PreToolUse matcher: Bash decisions: deny|pass fails: closed
+// writes: none network: none switch: hooks.unattendedMerge
+// Protected branches (git.branches.protected names or globs, git.branches.development/production; main, master and develop while config.json is broken) change only via PR/MR: denies `git commit` (also detached HEAD or a `$VAR` dir; behind env/nice/timeout/..., in sh -c), pushes to them and local merge, pull, rebase, cherry-pick, revert, am on them; with hooks.unattendedMerge "on" and AK_UNATTENDED=on also PR/MR merges (gh, glab, ak-forge, a pulls/<n>/merge or merge_requests/<n>/merge API path).
 
 import {
   abspath,
   at,
-  akConfig,
   branchMatch,
+  branches,
+  brokenWhy,
   deny,
-  fsPath,
   git,
   grepE,
   homeDir,
-  protectedNames,
+  hookMode,
+  loadConfig,
   type Payload,
   type Result,
   shellPwd,
@@ -21,7 +22,7 @@ import {
 } from "../lib.ts";
 import { gitArgs, isGit, pushDests, read, type ShWord, skipWrappers } from "../shell.ts";
 
-// A decision ends the check at once, as the bash hook's deny() exited.
+// A decision ends the check at once.
 class Exit {
   r: Result | undefined;
   constructor(r: Result | undefined) {
@@ -33,11 +34,29 @@ const stop = (r: Result | undefined): never => {
 };
 
 const out = (r: { status: number | null; stdout: string }): string => (r.status === 0 ? r.stdout.replace(/\n+$/, "") : "");
-const gitIn = (dir: string, ...args: string[]) => git(["-C", fsPath(dir), ...args]);
+const gitIn = (dir: string, ...args: string[]) => git(["-C", dir, ...args]);
+
+// A PR or MR merge through the forge CLI or its API, quotes and backslashes removed (g''h is gh). shortcut: a literal
+// match, so the same words inside an echo deny too and a URL built at run time passes; the server-side wall (branch
+// protection, a team-lead token without merge rights) is what stops a determined run.
+const FORGE_MERGE = [
+  /(^|[^A-Za-z0-9_.-])gh\s+pr(\s+(-R|--repo)(=|\s+)\S+)?\s+merge(\s|$)/,
+  /(^|[^A-Za-z0-9_.-])glab\s+mr(\s+(-R|--repo)(=|\s+)\S+)?\s+(merge|accept)(\s|$)/,
+  /(^|[^A-Za-z0-9_.-])ak-forge\s+pr\s+merge(\s|$)/,
+  /(^|[^A-Za-z0-9_])(pulls|merge_requests)\/[^/\s]+\/merge([^A-Za-z0-9_]|$)/,
+];
 
 export default function blockCommitOnMain(p: Payload): Result | undefined {
   const command = text(at(p, "tool_input", "command"));
   const cwd = text(at(p, "cwd"));
+  if (
+    process.env.AK_UNATTENDED === "on" &&
+    FORGE_MERGE.some((re) => re.test(command.replace(/['"\\]/g, ""))) &&
+    hookMode("unattendedMerge", cwd || shellPwd()).mode === "on"
+  )
+    return deny(
+      "An unattended run never merges a PR or MR: leave it open for the person who merges (the PR is the run's output). Report `ready to merge <PR>` and stop.",
+    );
   // quotes and case aside (g''it, "git", GIT, git.exe are git too)
   if (!/git/i.test(command.replace(/['"\\]/g, ""))) return;
   try {
@@ -57,7 +76,22 @@ function guard(command: string, cwd: string): void {
   const abs = (p: string, dir: string): string => abspath(["~", "$HOME", "${HOME}"].includes(p) ? homeDir() : p, dir);
   // protectedIn(dir): the protected names and globs; an unresolved `$VAR` dir has no config of its own, so the
   // session cwd's config decides.
-  const protectedIn = (from: string): string[] => protectedNames(akConfig(fsPath(from.includes("$") ? session : from)));
+  // A config.json that is present but cannot be read keeps the usual protected branches, and every deny names it.
+  const seen = new Map<string, { names: string[]; note: string }>();
+  const config = (from: string): { names: string[]; note: string } => {
+    const dir = from.includes("$") ? session : from;
+    let c = seen.get(dir);
+    if (!c) {
+      const L = loadConfig(dir);
+      const bad = L.broken.find((b) => b.file === L.mainFile);
+      c = bad
+        ? { names: ["main", "master", "develop"], note: ` .agent-kit/config.json ${brokenWhy(bad)}: main, master and develop stay protected until it is fixed.` }
+        : { names: branches(L.config).names, note: "" };
+      seen.set(dir, c);
+    }
+    return c;
+  };
+  const protectedIn = (from: string): string[] => config(from).names;
   const symref = (dir: string): string => out(gitIn(dir, "symbolic-ref", "--short", "-q", "HEAD"));
 
   // check(dir, branch): deny a commit in dir when its branch (else the checked-out one) is protected, detached or
@@ -74,7 +108,7 @@ function guard(command: string, cwd: string): void {
     if (branchMatch(branch, prot))
       stop(
         deny(
-          `Blocked git commit on protected branch '${branch}' (${dir}). Work must happen on a feature branch. Work parked on '${branch}' ships with /commit-pr; otherwise create one: \`git checkout -b feat/your-feature\`.`,
+          `Blocked git commit on protected branch '${branch}' (${dir}). Work must happen on a feature branch. Work parked on '${branch}' ships with /commit-pr; otherwise create one: \`git checkout -b feat/your-feature\`.${config(dir).note}`,
         ),
       );
   };
@@ -82,7 +116,7 @@ function guard(command: string, cwd: string): void {
   // refuse(dir, branch, hint): deny when branch is protected for dir.
   const refuse = (dir: string, b: string, hint = ""): void => {
     if (b && branchMatch(b, protectedIn(dir)))
-      stop(deny(`Protected branch ${b} changes only through a PR/MR: work on a branch in your own worktree (/commit-pr moves work there).${hint}`));
+      stop(deny(`Protected branch ${b} changes only through a PR/MR: work on a branch in your own worktree (/commit-pr moves work there).${hint}${config(dir).note}`));
   };
 
   // here(dir, sub): the branch git <sub> works on in dir: a checkout/switch earlier on the line, else HEAD's; empty

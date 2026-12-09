@@ -1,0 +1,5 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_71", "name": "Bash", "input": {"command": "ak-forge pr view '42' | jq -r .number"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_71", "content": "42"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_72", "name": "Bash", "input": {"command": "ak-pr-wait 42 --sync"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_72", "content": "merged: abc1234\ndeleted remote branch docs/readme-typo"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Merged:  #42 docs(readme): say orders arrive daily (merged by hand)\ndeleted remote branch docs/readme-typo"}]}}

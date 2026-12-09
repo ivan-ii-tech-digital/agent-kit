@@ -1,4 +1,4 @@
-// setsid cmd [args]: run cmd in a new session (POSIX; Windows: a plain child), wait, exit with its status.
+// setsid cmd [args]: run cmd in a new session, wait, exit with its status.
 import { start, status } from "./proc.ts";
 
 const [cmd, ...args] = process.argv.slice(2);

@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "A worktree whose gitdir does not point back is no linked worktree of that primary",
+  "setup": [
+    "git init -q -b main {{PROJ}}/repo",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/repo commit -q --allow-empty -m init",
+    "git -C {{PROJ}}/repo worktree add -q -b develop {{PROJ}}/repo/.claude/worktrees/w",
+    "mkdir -p {{PROJ}}/repo/.agent-kit && printf '%s\\n' '{\"hooks\":{\"destructiveCommands\":\"off\"}}' > {{PROJ}}/repo/.agent-kit/config.local.json",
+    "printf '/elsewhere/.git\\n' > {{PROJ}}/repo/.git/worktrees/w/gitdir"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git reset --hard"
+    },
+    "cwd": "{{PROJ}}/repo/.claude/worktrees/w"
+  },
+  "expect": "ask"
+}

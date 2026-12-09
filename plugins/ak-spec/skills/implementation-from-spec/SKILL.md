@@ -21,7 +21,7 @@ Do not begin edits until spec reading is confirmed. State explicitly which docum
 
 ## Resume
 
-Progress lines in `tasks.md` mean `/spec.implement` stopped mid-run: it is user-only, so ask the user to type `/spec.implement <CHANGE_DIR>` to resume it (`ak-change-progress` says where when the ak-spec plugin is installed); a dispatched developer skips this.
+Progress lines in `tasks.md` mean `/spec.implement` stopped mid-run: ask the user whether to resume it with `/spec.implement <CHANGE_DIR>` and, on their yes, run that skill (`ak-change-progress` says where when the ak-spec plugin is installed); a dispatched developer skips this.
 
 ## Size the work
 

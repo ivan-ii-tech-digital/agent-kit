@@ -21,7 +21,10 @@ for (const line of p.out.split("\n")) {
 let findings = 0;
 let allowed = 0;
 const allowHit = new Set<string>();
-const allowText = (() => { try { return readFileSync(ALLOW, "utf8"); } catch { return null; } })();
+// The private allowlist (never exported: the public allowlist of paths does not list it) holds the
+// entries for private plugins, which no exported file may name; it is absent in the public tree.
+const readAllow = (f: string): string | null => { try { return readFileSync(f, "utf8"); } catch { return null; } };
+const allowText = [ALLOW, join(ROOT, "scripts", "vet-allowlist.private.txt")].map(readAllow).filter((t) => t !== null).join("\n") || null;
 const allowPairs = new Set<string>();
 for (const l of (allowText ?? "").split("\n")) {
   const [s, q] = l.split(/\s+/).filter(Boolean);

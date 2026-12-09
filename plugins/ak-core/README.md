@@ -5,7 +5,7 @@ bundles through its dependency list — `ak-guard`, `ak-git`, `ak-quality` and `
 new machine needs exactly two commands:
 
 ```sh
-claude plugin marketplace add II-Tech-Ivan-Ivanov/agent-kit
+claude plugin marketplace add ivan-ii-tech-digital/agent-kit
 claude plugin install ak-core@agent-kit
 ```
 

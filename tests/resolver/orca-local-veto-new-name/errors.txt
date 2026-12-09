@@ -1,0 +1,1 @@
+Codex allowed: seat ux-review has runtime "codex" but teams.useOrca is not true

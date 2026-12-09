@@ -11,5 +11,5 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "deny",
-  "reasonContains": "(ak-guard: block-sensitive-files; no off switch)"
+  "reasonContains": "(ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)"
 }

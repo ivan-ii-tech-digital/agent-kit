@@ -1,25 +1,25 @@
 // ak-guard hook check careful-destructive-commands (hooks/main.mjs PreToolUse careful-destructive-commands)
 // event: PreToolUse matcher: Bash decisions: deny|ask|pass fails: open
-// writes: none network: none switch: HOOK_CAREFUL=off HOOK_DEV_SERVERS=off HOOK_CAREFUL_STRICT=on
-// Asks on recursive rm, history rewrites, stopping a process this session did not start, destructive SQL, destructiveCommands (strict: hook skips, data wipes, publish) outside own worktree/temp; denies devServers (strict: attribution trailers, gh pr merge with no body, glab mr merge with no message).
+// writes: none network: none switch: hooks.destructiveCommands hooks.attribution hooks.devServers
+// Asks on recursive rm, history rewrites, stopping a process this session did not start, destructive SQL, infrastructure deletes (cluster, container volume, infrastructure-as-code, cloud CLI, service stop; one ask per line), destructiveCommands (strict: hook skips, publish) outside own worktree/temp; denies devServers; attribution: denies attribution trailers, gh pr merge with no body, glab mr merge with no message.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
   abspath,
   akConfig,
-  ask,
+  ask as plainAsk,
   at,
+  branches,
   branchMatch,
   deny,
-  fsPath,
   git,
   grepE,
-  hookSwitch,
+  hookMode,
+  loadConfig,
   onPath,
   ownPid,
   type Payload,
-  protectedNames,
   type Result,
   run,
   shellPwd,
@@ -29,8 +29,8 @@ import { attributed, cmdName, gitArgs, isGit, prefixRe, pushDests, read, readlin
 
 const lines = (s: string): string[] => s.split("\n");
 const out = (r: { status: number | null; stdout: string }): string | undefined => (r.status === 0 ? r.stdout.replace(/\n+$/, "") : undefined);
-const gitIn = (dir: string, ...args: string[]) => out(git(["-C", fsPath(dir), ...args]));
-// list(cfg, ...keys): `ak_config '.<keys>[]?'`, one value per line (null and false dropped).
+const gitIn = (dir: string, ...args: string[]) => out(git(["-C", dir, ...args]));
+// list(cfg, ...keys): the items (an object's values) at cfg.<keys>, one string per line (null and false dropped).
 const list = (cfg: unknown, ...keys: string[]): string[] => {
   const v = at(cfg, ...keys);
   const vals = Array.isArray(v) ? v : v !== null && typeof v === "object" ? Object.values(v) : [];
@@ -38,6 +38,103 @@ const list = (cfg: unknown, ...keys: string[]): string[] => {
 };
 const base = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
 const SQL = /^(psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|clickhouse-client)$/;
+
+// INFRA: the infrastructure deletes that ask with no config, one row per tool and verb. A run matches a row when the
+// tool (lowercased basename, any word position) is followed by its need word, then its verb (on word boundaries, any
+// case: a delete word off the verb position still asks), and its flag anywhere after the tool. A word holding
+// whitespace is a quoted mention, never read. The ask names table words only (no option value reaches it).
+type Cat = "cluster" | "volume" | "iac" | "cloud" | "service";
+type Row = { cat: Cat; tool: string; need?: string; verb: RegExp; flag?: RegExp; name?: string; safer?: string };
+// a dot joins a word too: `terraform apply destroy.tfplan` names a file, not the verb
+// (join: more characters that join a word: for helm, a verb next to = is a --set value, `--set del=1`)
+const V = (v: string, join = ""): RegExp => new RegExp(`(^|[^A-Za-z0-9_.${join}-])(${v})([^A-Za-z0-9_.${join}-]|$)`, "i");
+const VOLUMES = /^(-[A-Za-z]*v[A-Za-z]*|--volumes)$/;
+const RECURSIVE = /^(-[A-Za-z]*[rR][A-Za-z]*|--recursive)$/;
+const INFRA: Row[] = [
+  { cat: "cluster", tool: "kubectl", verb: V("delete"), name: "kubectl delete", safer: "kubectl delete --dry-run=server" },
+  { cat: "cluster", tool: "helm", verb: V("uninstall|delete|del|un", "="), safer: "helm get manifest" },
+  { cat: "volume", tool: "docker", need: "volume", verb: V("rm|remove|prune") },
+  { cat: "volume", tool: "docker", need: "compose", verb: V("down"), flag: VOLUMES, name: "docker compose down -v" },
+  { cat: "volume", tool: "docker-compose", verb: V("down"), flag: VOLUMES, name: "docker-compose down -v" },
+  { cat: "iac", tool: "terraform", verb: V("destroy"), safer: "terraform plan -destroy" },
+  { cat: "iac", tool: "tofu", verb: V("destroy"), safer: "tofu plan -destroy" },
+  { cat: "iac", tool: "pulumi", verb: V("destroy"), safer: "pulumi destroy --preview-only" },
+  { cat: "cloud", tool: "aws", need: "s3", verb: V("rm"), flag: /^--recursive$/ },
+  { cat: "cloud", tool: "aws", need: "s3", verb: V("rb"), flag: /^--force$/ },
+  { cat: "cloud", tool: "aws", verb: V("(delete|terminate)-[A-Za-z0-9-]*") },
+  { cat: "cloud", tool: "gcloud", verb: V("delete") },
+  { cat: "cloud", tool: "gcloud", need: "storage", verb: V("rm"), flag: RECURSIVE },
+  { cat: "cloud", tool: "gsutil", verb: V("rm"), flag: RECURSIVE },
+  { cat: "cloud", tool: "az", verb: V("delete(-batch)?") },
+  { cat: "service", tool: "systemctl", verb: V("stop"), safer: "systemctl status" },
+  { cat: "service", tool: "launchctl", verb: V("bootout|unload"), safer: "launchctl print" },
+  { cat: "service", tool: "brew", need: "services", verb: V("stop"), name: "brew services stop", safer: "brew services list" },
+];
+const TOOLS = new Set(INFRA.map((r) => r.tool));
+// The cloud CLIs name their subcommand words (aws ec2 terminate-instances). Every option before the verb counts as
+// taking the next word (--profile acme-prod, --color on): a flag then costs a subcommand word, never leaks a value.
+const NAMED = new Set(["aws", "gcloud", "az"]);
+// The category sentences (number-neutral; <cmds> joined with ", ", <safer> one per matched tool joined with " or ").
+const SENTENCE: Record<Cat, (cmds: string, safer: string) => string> = {
+  cluster: (c, s) => `This deletes cluster resources and the data in them (${c}), and nothing here undoes it: check the cluster context and namespace; ${s} shows what it would delete.`,
+  volume: (c) => `This deletes container volumes and the data in them (${c}), and nothing here undoes it: check which volumes; \`docker volume ls\` shows them, and \`docker compose down\` without \`-v\` keeps the data.`,
+  iac: (c, s) => `This deletes the infrastructure its state manages (${c}), and nothing here undoes it: check the workspace or stack; ${s} shows what it would delete.`,
+  cloud: (c) => `This deletes cloud resources in the account this CLI is signed in to (${c}), and nothing here undoes it: check the account, project or region and the target; a \`describe\` or \`list\` call shows the target first.`,
+  service: (c, s) => `This stops a service on this host for everyone who uses it (${c}), and nothing here starts it again: check the host and the service; ${s} shows its state.`,
+};
+
+// prefixRegex(prefix): a listed command prefix as a pattern; undefined where grep -E would reject it (no match).
+const prefixRegex = (prefix: string): RegExp | undefined => {
+  try {
+    return new RegExp(prefixRe(prefix));
+  } catch {
+    return undefined;
+  }
+};
+
+// infraHits(w): the rows a run's words match, in order of the tool word, each with the name it shows. Each tool is read
+// once per run, from its first word to the run's end (a long line of repeats stays linear).
+function infraHits(w: string[]): { row: Row; name: string }[] {
+  const hits: { row: Row; name: string }[] = [];
+  const seen = new Set<string>();
+  const plain = (j: number): boolean => !/\s/.test(w[j]);
+  for (let k = 0; k < w.length; k++) {
+    const tool = base(w[k]).toLowerCase();
+    if (!plain(k) || !TOOLS.has(tool) || seen.has(tool)) continue;
+    seen.add(tool);
+    for (const row of INFRA) {
+      if (row.tool !== tool) continue;
+      let j = k + 1;
+      if (row.need) {
+        while (j < w.length && !(plain(j) && w[j].toLowerCase() === row.need)) j++;
+        j++;
+      }
+      let m: RegExpExecArray | null = null;
+      for (; j < w.length && !(plain(j) && (m = row.verb.exec(w[j]))); j++);
+      if (!m || (row.flag && !w.slice(k + 1).some((x, i) => plain(k + 1 + i) && row.flag?.test(x)))) continue;
+      if (tool === "kubectl") {
+        // the last --dry-run word decides: bare, =server and =client delete nothing
+        const dry = w.findLast((x) => /^--dry-run(=|$)/.test(x));
+        if (dry !== undefined && /^--dry-run(=(server|client))?$/.test(dry)) continue;
+      }
+      // a preview deletes nothing: the safer form the ask names must itself pass
+      if (tool === "pulumi" && w.slice(k + 1).includes("--preview-only")) continue;
+      const verb = m[2].toLowerCase();
+      let name = row.name ?? [tool, row.need, verb].filter(Boolean).join(" ");
+      if (NAMED.has(tool)) {
+        const words = [tool];
+        for (let i = k + 1; i < j; i++) {
+          if (!w[i].startsWith("-")) words.push(w[i]);
+          else if (!w[i].includes("=")) i++;
+        }
+        words.push(verb);
+        name = words.length <= 4 && words.every((x) => /^[a-z][a-z0-9-]*$/.test(x)) ? words.join(" ") : `${tool} ${verb}`;
+      }
+      hits.push({ row, name });
+    }
+  }
+  return hits;
+}
 
 // gitCalls(runs): each `git` word (any position: `sudo -u x git`, `find -exec git`, `xargs git`), its global options
 // skipped, with a subcommand the checks read, once per subcommand and command (a later `git push` in the same command
@@ -70,6 +167,9 @@ const rmRecursive = (w: string[]): boolean =>
   });
 
 export default function carefulDestructiveCommands(p: Payload): Result | undefined {
+  // lead: the infrastructure sentences, set below; every careful ask after it opens with them (one ask per line)
+  let lead = "";
+  const ask = (r: string): Result => plainAsk(lead ? `[careful] ${lead} ${r.replace(/^\[careful\] /, "")}` : r);
   const command = text(at(p, "tool_input", "command"));
   const cwd = text(at(p, "cwd"));
   if (!command) return;
@@ -82,21 +182,18 @@ export default function carefulDestructiveCommands(p: Payload): Result | undefin
   const reading = read(command, start);
   const runs = reading.runs;
   const words = runs.map((r) => r.w.map((y) => y.v));
-  const scan = runs
-    .map((r) => (r.w.some((y) => SQL.test(base(y.v))) ? r.w.map((y) => y.v) : r.w.map((y) => y.v.replace(/\s/g, "\x03"))).join(" "))
-    .join("\n");
+  const runLines = runs.map((r) => (r.w.some((y) => SQL.test(base(y.v))) ? r.w.map((y) => y.v) : r.w.map((y) => y.v.replace(/\s/g, "\x03"))).join(" "));
+  const scan = runLines.join("\n");
   const has = (re: RegExp): boolean => grepE(scan, re);
   const hasPrefix = (prefix: string): boolean => {
-    try {
-      return has(new RegExp(prefixRe(prefix)));
-    } catch {
-      return false; // grep -E rejects the pattern: no match
-    }
+    const re = prefixRegex(prefix);
+    return re !== undefined && has(re);
   };
   const calls = gitCalls(runs);
 
-  const cfg = akConfig(fsPath(start));
-  if (hookSwitch("HOOK_DEV_SERVERS") !== "off") {
+  const L = loadConfig(start);
+  const cfg = L.config;
+  if (hookMode("devServers", L).mode !== "off") {
     for (const prefix of list(cfg, "guardrails", "devServers", "commands")) {
       if (!prefix || !hasPrefix(prefix)) continue;
       const ports = list(cfg, "guardrails", "devServers", "ports").join(", ");
@@ -106,16 +203,44 @@ export default function carefulDestructiveCommands(p: Payload): Result | undefin
     }
   }
 
-  if (hookSwitch("HOOK_CAREFUL") === "off") return;
-  const strict = hookSwitch("HOOK_CAREFUL_STRICT") === "on";
+  const dc = hookMode("destructiveCommands", L).mode;
+  const attribution = hookMode("attribution", L).mode === "on";
+  if (dc === "off" && !attribution) return;
 
   if (reading.deep)
     return ask(
       "[careful] This command nests shells or substitutions deeper than the guard reads (3 shells, 8 substitutions). Run the inner command directly so its effect can be checked.",
     );
 
-  // --- Attribution in commit, merge and PR text (strict; deny: no Co-authored-by of any kind) ---
-  if (strict) {
+  // --- Infrastructure deletes and the project's guardrails.destructiveCommands: one lead for every later ask ---
+  const covered = new Set<number>(); // runs an INFRA row matched
+  if (dc !== "off") {
+    const cmds = new Map<Cat, string[]>(); // category -> names, both in order of first match
+    const safer: Partial<Record<Cat, string[]>> = {};
+    runs.forEach((r, i) => {
+      for (const { row, name } of infraHits(r.w.map((y) => y.v))) {
+        covered.add(i);
+        const names = cmds.get(row.cat) ?? [];
+        if (!names.includes(name)) names.push(name);
+        cmds.set(row.cat, names);
+        const s = (safer[row.cat] ??= []);
+        if (row.safer && !s.includes(row.safer)) s.push(row.safer);
+      }
+    });
+    const tick = (xs: string[]): string[] => xs.map((x) => `\`${x}\``);
+    const parts = [...cmds].map(([cat, names]) => SENTENCE[cat](tick(names).join(", "), tick(safer[cat] ?? []).join(" or ")));
+    // a listed prefix joins with its own sentence, unless every run it matches is an infrastructure delete already named
+    for (const prefix of list(cfg, "guardrails", "destructiveCommands")) {
+      const re = prefix ? prefixRegex(prefix) : undefined;
+      if (!re) continue;
+      const on = runLines.flatMap((l, i) => (grepE(l, re) ? [i] : []));
+      if (on.some((i) => !covered.has(i))) parts.push(`\`${prefix}\` is in this project's guardrails.destructiveCommands.`);
+    }
+    lead = parts.join(" ");
+  }
+
+  // --- Attribution in commit, merge and PR text (hooks.attribution; deny: no Co-authored-by of any kind) ---
+  if (attribution) {
     const R = String.raw`(\s+(-R|--repo)(=|\s+)[^\s]*)?`; // -R may precede the subcommand
     const forgeRe = new RegExp(
       String.raw`(^|[^A-Za-z0-9_.-])(gh\s+pr${R}\s+(merge|create|edit)|glab\s+mr${R}\s+(merge|accept|create|update))(\s|$)`,
@@ -141,7 +266,7 @@ export default function carefulDestructiveCommands(p: Payload): Result | undefin
       for (const f of files) {
         if (!f) continue;
         try {
-          const fp = fsPath(abspath(f, start));
+          const fp = abspath(f, start);
           if (fs.statSync(fp).isFile() && attributed(fs.readFileSync(fp, "utf8"))) hit = true;
         } catch {
           // missing or unreadable: no message text
@@ -182,8 +307,11 @@ export default function carefulDestructiveCommands(p: Payload): Result | undefin
       );
   }
 
+  if (dc === "off") return;
+  const strict = dc === "strict";
+
   // --- The agent's own scope ---
-  // A linked worktree (never the primary checkout) on a branch outside protectedBranches is the agent's own:
+  // A linked worktree (never the primary checkout) on a branch outside git.branches.protected is the agent's own:
   // recursive rm and working-tree resets inside it pass, and so does recursive rm in its temp dirs. Shared git state
   // (refs, reflog, objects, remote) still asks. Every target must resolve (read(): its dir, NAME=value,
   // NAME=$(mktemp …)); an rm or git in code handed to a shell, or a command that makes a link, asks.
@@ -235,8 +363,9 @@ export default function carefulDestructiveCommands(p: Payload): Result | undefin
         })
       );
     };
-    // the exception skips only this ask: the rest of the line still meets every later check
-    if (!runs.filter((r) => rmRecursive(r.w.map((y) => y.v))).every(artifacts) && !inScope("R"))
+    // the exception skips only this ask: the rest of the line still meets every later check. A run the lead names
+    // (aws s3 rm --recursive, gsutil rm -r) is no file rm: its words, option values included, stay out of the reason.
+    if (!runs.filter((r, i) => !covered.has(i) && rmRecursive(r.w.map((y) => y.v))).every(artifacts) && !inScope("R"))
       return ask(
         `[careful] Recursive rm detected: \`${command}\`. Confirm the targets are correct and state a one-line rollback (e.g. restorable from git/backup) before proceeding.`,
       );
@@ -328,24 +457,19 @@ export default function carefulDestructiveCommands(p: Payload): Result | undefin
       "[careful] git stash clear drops every stash entry, and all worktrees of this repository share one stash list (other sessions' work too). Drop only your own entry (git stash drop <ref>), or confirm with the user.",
     );
 
-  // --- Data-wiping and publish commands (strict), and the project's guardrails.destructiveCommands ---
-  if (
-    strict &&
-    has(
-      /(^|[^A-Za-z0-9_.-])((docker\s+compose|docker-compose)[^;&|]*\sdown[^;&|]*\s(-[a-zA-Z]*v[a-zA-Z]*|--volumes)([^A-Za-z0-9_-]|$)|docker[^;&|]*\svolume\s+(rm|remove|prune)([^A-Za-z0-9_-]|$)|kubectl[^;&|]*\sdelete([^A-Za-z0-9_-]|$)|(npm|pnpm|yarn)[^;&|]*\spublish([^A-Za-z0-9_-]|$))/,
-    )
-  )
+  // --- Publish (strict) ---
+  if (strict && has(/(^|[^A-Za-z0-9_.-])(npm|pnpm|yarn)[^;&|]*\spublish([^A-Za-z0-9_-]|$)/))
     return ask(
       "[careful] This deletes data or publishes for everyone (`docker compose down -v`, `docker volume rm/prune`, `kubectl delete`, `npm publish`), and nothing here undoes it. Confirm the target and that the user wants it now.",
     );
-  for (const prefix of list(cfg, "guardrails", "destructiveCommands")) {
-    if (prefix && hasPrefix(prefix))
-      return ask(`[careful] \`${prefix}\` is in this project's guardrails.destructiveCommands. Confirm the target and that the user wants it run now.`);
-  }
 
   // --- Destructive SQL (SQL client one-liners, migration scripts run ad hoc) ---
-  if (has(/(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE\s)/i))
+  // TRUNCATE before an option is the truncate command (`truncate -s 0 app.log`), which empties a file: no SQL
+  if (has(/(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE(\s+[^\s-]|\s+$))/i))
     return ask("[careful] Destructive SQL (DROP/TRUNCATE) detected. Confirm the target database — it may be production.");
+
+  // --- The infrastructure deletes and listed commands alone (the lead) ---
+  if (lead) return ask("[careful] Confirm the target and that the user wants it run now.");
 }
 
 // scopeRecs(runs): ["R", path] per rm -r target (git rm too), ["G", dir] per git command, ["X"] for an rm run through
@@ -397,8 +521,8 @@ function scopeRecs(runs: Run[]): [string, string | undefined][] {
 // forcePush(args): a git push's arguments force it (--force, -f in a cluster, a +refspec, --mirror).
 const forcePush = (a: string[]): boolean => a.some((w) => w === "--force" || w === "--mirror" || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(w) || /^\+./.test(w));
 
-// ownPush(runs): every force push on the line writes only literal branches outside the protected ones (protectedBranches
-// and branchStrategy; none set: main, master, develop and the remote's default branch), e.g. a reused probe branch.
+// ownPush(runs): every force push on the line writes only literal branches outside the protected ones (git.branches.protected
+// and .development/.production; none set: main, master, develop and the remote's default branch), e.g. a reused probe branch.
 // --mirror, --all/--branches, --tags, a tag, a * refspec, an unresolved destination or dir, and a bare push without a
 // current branch do not count.
 function ownPush(runs: Run[]): boolean {
@@ -409,7 +533,7 @@ function ownPush(runs: Run[]): boolean {
       const args = r.w.slice(g.i + 1).map((y) => y.v);
       if (g.sub !== "push" || !forcePush(args)) continue;
       if (g.dir.includes("$") || args.some((a) => a === "--tags" || a === "--follow-tags")) return false;
-      const set = protectedNames(akConfig(fsPath(g.dir)));
+      const set = branches(akConfig(g.dir)).names;
       const head = gitIn(g.dir, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")?.replace(/^origin\//, "");
       const prot = set.length ? set : ["main", "master", "develop", ...(head ? [head] : [])];
       const { dsts, all } = pushDests(
@@ -424,17 +548,17 @@ function ownPush(runs: Run[]): boolean {
   return true;
 }
 
-// ownWorktree(dir): the real top of the linked worktree holding dir when its branch is not protected (protectedBranches
-// and branchStrategy; none set: main, master, develop).
+// ownWorktree(dir): the real top of the linked worktree holding dir when its branch is not protected (git.branches.protected
+// and .development/.production; none set: main, master, develop).
 function ownWorktree(dir: string): string | undefined {
   const top = gitIn(dir, "rev-parse", "--show-toplevel");
   const gd = gitIn(dir, "rev-parse", "--absolute-git-dir");
   const cd = gitIn(dir, "rev-parse", "--git-common-dir");
   if (top === undefined || gd === undefined || cd === undefined) return;
-  const common = readlinkF(path.resolve(fsPath(dir), cd));
+  const common = readlinkF(path.resolve(dir, cd));
   if (common === undefined || readlinkF(gd) === common) return;
   const br = gitIn(dir, "symbolic-ref", "--short", "-q", "HEAD") ?? "";
-  const prot = protectedNames(akConfig(fsPath(dir))).filter(Boolean);
+  const prot = branches(akConfig(dir)).names.filter(Boolean);
   if (branchMatch(br, prot.length ? prot : ["main", "master", "develop"])) return;
   return readlinkF(top);
 }

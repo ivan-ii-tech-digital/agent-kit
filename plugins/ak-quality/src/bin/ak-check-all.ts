@@ -1,29 +1,37 @@
 // Run every qualityGates.ci gate from .agent-kit/config.json in order, CI-parity, continuing past
 // failures. Consecutive gates marked "parallel": true form a group that runs AK_PARALLEL_JOBS at a time
 // (default: half the CPUs; 1 = serial), each buffered and printed whole in config order; an unmarked gate
-// runs alone, after everything before it. Each gate's command string runs in bash (Git Bash on Windows) from the
+// runs alone, after everything before it. Each gate's command string runs in bash from the
 // config directory. Output is compact (a pass is one line, a failure its last 30 lines plus the log path)
-// when Claude Code runs it (CLAUDECODE=1) with stdout not a TTY, or when AK_COMPACT_QUALITY_LOGS=1; AK_VERBOSE=1
-// forces the full output. Exit codes never change. If a change set (vs the development branch, plus the
-// working tree) contains only files matching the qualityGates.skippedFiles globs (SKIP below), the full
+// when Claude Code runs it (CLAUDECODE=1) with stdout not a TTY; AK_CHECK_OUTPUT=compact|full forces either (the old
+// AK_COMPACT_QUALITY_LOGS=1 and AK_VERBOSE=1 still do, with a warning). Exit codes never change. If a change set (vs the development branch, plus the
+// working tree) contains only files matching the qualityGates.skipChecksWhenOnly globs (the kit default's list unless the project sets its own), the full
 // checks are skipped: CI on the PR remains the authoritative full run.
 // --changed-files prints that change set instead (one path per line, exit 1 when empty); --base <ref> takes
 // the merge-base with <ref> (origin/<ref> first) instead of the development branch's; --checklists prints
 // `<glob>\t<checklist>\t<n matched>` per review.pathChecklists entry the change set touches.
-// --stop runs the qualityGates.stop gates (and qualityGates.formatCheck) on that change set instead, with
+// --stop runs the qualityGates.endOfTurn gates (and qualityGates.formatCheck) on that change set instead, with
 // no time limit, and keeps the result as a stamp for the current file state, which the Stop hook reads;
 // --stamp prints that stamp's path (see "--stop / --stamp" below).
 // --changed runs only the qualityGates.ci gates the change set touches (since --base <ref>, or the list in
 // --files <file>, one path per line): a gate with a `paths` glob list runs when a changed file matches one, else it
 // is skipped; a gate without `paths` runs as in the full run (the skip rule included). No stamp, no lock.
+// The full run and --changed (not with --files) also run the weakened-tests step (hooks.weakenedTests): one
+// summary line (PASS, FAIL when "strict" finds any, SKIP without a merge-base) and the findings block after the count
+// line; with no config or no CI gates only the block, before that early exit's line. Never under docsOnly's skip.
+// A gate marked "network": true adds " (needs the network)" to its FAIL line, and the skip rule never skips it while a
+// changed file matches its `paths` (a requirements.txt fix still runs the dependency audit).
+// On GitHub Actions (GITHUB_ACTIONS=true) the run ends with one `::error title=<gate>::FAIL <gate>` annotation per failed
+// gate (_compact's gateAnnotations: past 10, the 10th holds the rest), which ak-pr-wait and ak-branch-ci read.
 // Usage: ak-check-all [--stop | --stamp | --changed-files [--base <ref>] [--checklists] | --changed [--base <ref> | --files <file>]]
 import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { akConfig, alive, at, configDir, devFallback, fsPath, git, gitBash, pretty, run, startTime, text, tmpDir, truthy } from "../lib.ts";
-import { compactMode, runGate } from "./_compact.ts";
+import { akConfig, alive, at, branches, configDir, git, bashBin, hookMode, pathChecklists, pretty, startTime, text, tmpDir, truthy } from "../lib.ts";
+import { compactMode, gateAnnotations, runGate } from "./_compact.ts";
+import { BUDGET, findings, globNotice, mergeBase, NOTE, pathGlobRe as globRe, render, testGlobs, visible } from "../weakened-tests.ts";
 
 const say = (fd: number, s: string | Buffer): void => void (typeof s === "string" ? fs.writeSync(fd, s) : fs.writeSync(fd, s));
 const exists = (p: string): boolean => fs.existsSync(p);
@@ -40,47 +48,6 @@ const cat = (p: string): string => {
 // rows(v): jq's `.[]?` over a config value: an array's items, an object's values, nothing else.
 const rows = (v: unknown): unknown[] => (Array.isArray(v) ? v : v !== null && typeof v === "object" ? Object.values(v) : []);
 const lines = (s: string): string[] => s.split("\n").filter((l) => l !== "");
-
-// globRe(glob): the RegExp a skippedFiles glob means, .gitignore-style: * and ? stay inside one path segment,
-// ** crosses /, **/ is zero or more folders, [...] is a class ([!...] negates); a glob without / matches the
-// basename at any depth, one with / matches the path from the repository root; a trailing / means everything under it;
-// \x escapes x (app/\[locale\]/** matches a literal [locale] folder). Case-insensitive. undefined: a pattern that
-// cannot compile (a reversed range, an empty class) is unreadable, not a non-match.
-function globRe(g: string): RegExp | undefined {
-  if (g.endsWith("/")) g += "**";
-  let re = "^(.*/)?";
-  if (g.includes("/")) [g, re] = [g.replace(/^\//, ""), "^"];
-  for (let i = 0; i < g.length; i++) {
-    let c = g[i];
-    if (c === "\\") {
-      c = g[++i] ?? "";
-      re += c === "" ? "\\\\" : /[A-Za-z0-9]/.test(c) ? c : `\\${c}`;
-    } else if (c === "*") {
-      if (g[i + 1] !== "*") re += "[^/]*";
-      else if (g[i + 2] === "/") [re, i] = [`${re}(.*/)?`, i + 2];
-      else [re, i] = [`${re}.*`, i + 1];
-    } else if (c === "?") re += "[^/]";
-    else if (c === "[") {
-      const e = g.indexOf("]", i + 1);
-      if (e < 0) re += "\\[";
-      else {
-        const j = g.slice(i + 1, e);
-        if (j === "") return undefined;
-        re += `[${j.startsWith("!") ? `^/${j.slice(1)}` : j}]`;
-        i = e;
-      }
-    } else re += "].+^$()|{}".includes(c) ? `\\${c}` : c;
-  }
-  try {
-    return new RegExp(`${re}$`, "is");
-  } catch {
-    return undefined;
-  }
-}
-
-// Default list; a project replaces it with qualityGates.skippedFiles in .agent-kit/config.json.
-let SKIP = ["*.md", "*.txt", "*.rst", "*.adoc", "*.csv", "*.tsv", "*.xlsx", "*.xls", "*.ods", "*.pdf", "*.docx", "*.pptx",
-  "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.avif", "*.svg", "*.ico"];
 
 const usage = (): never => {
   say(2, "usage: ak-check-all [--stop | --stamp | --changed-files [--base <ref>] [--checklists] | --changed [--base <ref> | --files <file>]]\n");
@@ -107,32 +74,74 @@ for (let i = 0; i < argv.length; i++) {
 if ((!changed && !changedRun && baseRef) || (!changed && checklists) || (!changedRun && filesArg)) usage();
 if ((baseRef && filesArg) || Number(changed) + Number(changedRun) + Number(stop) + Number(stampOnly) > 1) usage();
 
+// base(root, ref): the merge-base, computed once per run (the change set and the weakened-tests step share it).
+const bases = new Map<string, ReturnType<typeof mergeBase>>();
+const base = (root: string, ref: string): ReturnType<typeof mergeBase> => {
+  if (!bases.has(`${root}\0${ref}`)) bases.set(`${root}\0${ref}`, ref ? mergeBase(root, ref, Infinity) : undefined);
+  return bases.get(`${root}\0${ref}`);
+};
 // changeSet(root, ref): the paths changed since the merge-base of HEAD with origin/<ref> (else <ref>), plus the working
 // tree: uncommitted changes and untracked files one by one, paths raw as git stores them, byte-sorted and unique;
 // undefined when no base is found.
 function changeSet(root: string, ref: string): string[] | undefined {
-  if (!ref) return undefined;
-  let b = git(["-C", root, "merge-base", `origin/${ref}`, "HEAD"]);
-  if (b.status !== 0) b = git(["-C", root, "merge-base", ref, "HEAD"]);
-  if (b.status !== 0) return undefined;
+  const b = base(root, ref);
+  if (!b) return undefined;
   const all = [
-    ...lines(git(["-c", "core.quotePath=false", "-C", root, "diff", "--name-only", b.stdout.trim(), "--"]).stdout),
+    ...lines(git(["-c", "core.quotePath=false", "-C", root, "diff", "--name-only", b.sha, "--"]).stdout),
     ...lines(git(["-c", "core.quotePath=false", "-C", root, "ls-files", "--others", "--exclude-standard", "--full-name", "--", ":/"]).stdout),
   ];
   return [...new Set(all)].sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
 }
-// devBranch(root): branchStrategy.development, else origin/HEAD, else the first protectedBranches name (not a glob), else main
-function devBranch(root: string): string {
-  const cfg = akConfig(root);
-  let d = text(at(cfg, "branchStrategy", "development"));
-  d ||= git(["-C", root, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).stdout.trim();
-  d ||= devFallback(cfg) ?? "";
-  return d.replace(/^origin\//, "") || "main";
-}
+// devBranch(root): git.branches.development, else origin/HEAD, else the first protected name (no glob), else main
+const devBranch = (root: string): string => branches(akConfig(root), root).development;
 const toplevel = (): string | undefined => {
   const r = git(["rev-parse", "--show-toplevel"]);
   return r.status === 0 ? r.stdout.replace(/\n$/, "") : undefined;
 };
+
+// weakened(root): the weakened-tests step: its summary line, the block printed after the count line, and whether it fails
+// the run ("strict" with a finding). The config comes from root, the scan from root's checkout top level (a config may
+// sit in a package folder below it), under the Stop check's budget. SKIP reasons are fixed phrases (never git's text: a
+// remote URL can hold a token).
+function weakened(root: string): { line?: string; block?: string; notes?: string; fail: boolean } {
+  const mode = hookMode("weakenedTests", root).mode;
+  if (mode === "off") return { fail: false };
+  const { res, bad } = testGlobs(at(akConfig(root), "qualityGates", "testFiles"));
+  const notes = bad.map(([g, why]) => `${globNotice(g, why)}\n`).join("");
+  const ref = baseRef || devBranch(root);
+  const top = git(["-C", root, "rev-parse", "--show-toplevel"]).stdout.replace(/\n$/, "") || root;
+  const mb = base(top, ref);
+  if (!mb) return { line: `SKIP weakened-tests (no merge-base with ${visible(ref || "?")})`, notes, fail: false };
+  const deadline = Date.now() + BUDGET;
+  const f = findings(top, mb.sha, res, deadline);
+  if (!f) return { line: `SKIP weakened-tests (${Date.now() > deadline ? "over the 10 s budget" : "cannot read the change set"})`, notes, fail: false };
+  const skipped = f.over.length + f.unreadable.length;
+  if (!f.findings.length && !skipped) return { line: "PASS weakened-tests", notes, fail: false };
+  const hard = f.findings.filter((x) => x.kind !== NOTE).length; // a replaced test is a note (decision 48): never a failure
+  const fail = mode === "strict" && (hard > 0 || f.broke.length > 0); // a file this change broke fails too (decision 58)
+  const replaced = f.findings.length - hard;
+  return {
+    notes,
+    line: fail
+      ? "FAIL weakened-tests"
+      : hard
+        ? `PASS weakened-tests (${hard} findings, report only)`
+        : replaced
+          ? `PASS weakened-tests (${replaced} replaced)`
+          : `PASS weakened-tests (${skipped} not checked)`,
+    block: render(fail ? "ci-strict" : "ci-report", [{ base: mb.label, findings: f.findings, over: f.over, unreadable: f.unreadable, broke: f.broke }]),
+    fail,
+  };
+}
+const stepRuns = !stop && !stampOnly && !(changedRun && filesArg);
+// earlyExit(root, msg): a run with no gates still runs the step: its block (no summary line), then msg; strict findings exit 1.
+function earlyExit(root: string | undefined, msg: string): never {
+  const w: ReturnType<typeof weakened> = root && stepRuns ? weakened(root) : { fail: false };
+  if (w.notes) say(1, w.notes);
+  if (w.block) say(1, `${w.block}\n`);
+  say(1, msg);
+  process.exit(w.fail ? 1 : 0);
+}
 
 if (changed) {
   const root = configDir() ?? toplevel();
@@ -143,7 +152,7 @@ if (changed) {
   const ref = baseRef || devBranch(root);
   const files = changeSet(root, ref);
   if (!files) {
-    say(2, `ak-check-all: no merge-base with '${ref || "?"}': pass --base <ref> (or set branchStrategy.development)\n`);
+    say(2, `ak-check-all: no merge-base with '${ref || "?"}': pass --base <ref> (or set git.branches.development)\n`);
     process.exit(2);
   }
   if (files.length === 0) {
@@ -154,11 +163,8 @@ if (changed) {
     say(1, files.map((f) => `${f}\n`).join(""));
     process.exit(0);
   }
-  // Same glob syntax and case-insensitivity as skippedFiles; a glob that cannot compile is listed with n "?".
-  const lists = at(akConfig(root), "review", "pathChecklists");
-  const entries = truthy(lists) && typeof lists === "object" && !Array.isArray(lists) ? Object.entries(lists as object) : [];
-  for (const [g, v] of entries) {
-    if (!g) continue;
+  // Same glob syntax and case-insensitivity as skipChecksWhenOnly; a glob that cannot compile is listed with n "?".
+  for (const [g, v] of pathChecklists(akConfig(root))) {
     const list = typeof v === "string" ? v : JSON.stringify(v);
     const re = globRe(g);
     if (!re) {
@@ -175,8 +181,7 @@ if (changed) {
 let root = configDir();
 if (!root) {
   if (stampOnly) process.exit(1);
-  say(1, "agent-kit: no quality gates configured\n");
-  process.exit(0);
+  earlyExit(toplevel(), "agent-kit: no quality gates configured\n");
 }
 
 // stateHash(top): one hash of the file state of the checkout at top, cheap and with no git object, index or file
@@ -189,10 +194,10 @@ function stateHash(top: string): string {
   const u = bytes(["ls-files", "-z", "-o", "--exclude-standard"]).toString().split("\0").filter((f) => f && isFile(path.join(top, f)));
   const parts = [Buffer.from(`${base}\n`), bytes(["diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, "--"])];
   if (u.length) parts.push(Buffer.from(u.map((f) => `${f}\0`).join("")), bytes(["hash-object", "--stdin-paths"], u.map((f) => `${f}\n`).join("")));
-  const cfg = akConfig(top);
-  const qg = at(cfg, "qualityGates");
-  if (cfg !== undefined && (qg === undefined || (typeof qg === "object" && !Array.isArray(qg))))
-    parts.push(Buffer.from(`${JSON.stringify({ stop: at(qg, "stop") ?? null, formatCheck: at(qg, "formatCheck") ?? null })}\n`));
+  // only a project with its own config hashes its stop-gate settings (the kit default is the same for every project)
+  const qg = at(akConfig(top), "qualityGates");
+  if (configDir(top) !== undefined && (qg === undefined || (typeof qg === "object" && !Array.isArray(qg))))
+    parts.push(Buffer.from(`${JSON.stringify({ stop: at(qg, "endOfTurn") ?? null, formatCheck: at(qg, "formatCheck") ?? null })}\n`));
   const data = Buffer.concat(parts);
   return crypto.createHash("sha1").update(`blob ${data.length}\0`).update(data).digest("hex"); // git hash-object --stdin
 }
@@ -231,7 +236,7 @@ if ((stop || stampOnly) && !process.env.AK_CHECK_ALL_PARENT) {
   }
   // The lock is written whole, then linked into place (atomic, fails when it exists). A second caller waits
   // for the pid in it, then reuses its stamp; a lock whose pid is dead, or now names a process started at another
-  // time (the pid was reused), is stale and is taken over. A lock without a start time (no ps: Windows) checks the pid.
+  // time (the pid was reused), is stale and is taken over. A lock without a start time (no ps) checks the pid.
   const held = (s: string): [string, string] => {
     const m = /^\s*(\S*)\s*(.*?)\s*$/s.exec(s) as RegExpExecArray;
     return [m[1], m[2]];
@@ -282,10 +287,6 @@ if ((stop || stampOnly) && !process.env.AK_CHECK_ALL_PARENT) {
   // killGroup: TERM to every process left in the gates' group (a test server, a worker), KILL 5 s later.
   const killGroup = (): void => {
     if (!grp) return;
-    if (process.platform === "win32") {
-      run("taskkill", ["/PID", String(grp), "/T", "/F"]); // no process groups: the tree
-      return;
-    }
     try {
       process.kill(-grp, "SIGTERM");
     } catch {
@@ -317,7 +318,6 @@ if ((stop || stampOnly) && !process.env.AK_CHECK_ALL_PARENT) {
   const out = fs.openSync(log, "w");
   const child = spawn(process.execPath, [process.argv[1], "--stop"], {
     detached: true,
-    windowsHide: true,
     stdio: ["ignore", out, out],
     env: { ...process.env, AK_CHECK_ALL_PARENT: String(process.pid), AK_CHECK_ALL_FILES: `${dir}/${hash}.files` },
   });
@@ -352,24 +352,23 @@ if (stop) {
   setInterval(() => {
     if (alive(parent)) return;
     process.on("SIGTERM", () => {});
-    if (process.platform === "win32") run("taskkill", ["/PID", String(process.pid), "/T", "/F"]); // no process groups: the tree
     try {
       process.kill(0, "SIGTERM");
     } catch {
-      // no group (Windows)
+      // the group is gone
     }
     nap(5000); // blocks: no further gate starts
     try {
       process.kill(0, "SIGKILL");
     } catch {
-      // no group (Windows)
+      // the group is gone
     }
     process.exit(129);
   }, 1000).unref();
   // Gates run from the checkout root, where the changed paths resolve (a worktree may use a config above it).
   root = toplevel() ?? root;
   const cfg = akConfig(root);
-  gates = rows(at(cfg, "qualityGates", "stop"));
+  gates = rows(at(cfg, "qualityGates", "endOfTurn"));
   // The changed files are the change set, else (no base branch) the working tree's changes; deleted ones are left out.
   const files = changeSet(root, devBranch(root)) ?? [
     ...lines(git(["-c", "core.quotePath=false", "-C", root, "diff", "--name-only", "HEAD", "--"]).stdout),
@@ -396,10 +395,7 @@ if (stop) {
   const fmt = text(at(cfg, "qualityGates", "formatCheck"));
   if (fmt) gates.push({ name: "formatCheck", run: `tr '\\n' '\\0' <"$AK_EDITED_FILES_FILE" | xargs -0 bash -c ${sh(`${fmt} "$@"`)} formatCheck` });
 } else gates = rows(at(akConfig(root), "qualityGates", "ci"));
-if (gates.length === 0) {
-  say(1, "agent-kit: no quality gates configured\n");
-  process.exit(0);
-}
+if (gates.length === 0) earlyExit(stop ? undefined : root, "agent-kit: no quality gates configured\n");
 // --changed: the change set the `paths` globs are matched against.
 let cset: string[] = [];
 if (changedRun) {
@@ -415,7 +411,7 @@ if (changedRun) {
         }
       };
       const repoPath = (f: string): string => {
-        const n = fsPath(f); // Git Bash's /c/... on Windows
+        const n = f;
         if (!top || !path.isAbsolute(n)) return f;
         const rel = path.relative(real(top), path.join(real(path.dirname(n)), path.basename(n)));
         return rel.startsWith("..") || path.isAbsolute(rel) ? f : rel.split(path.sep).join("/");
@@ -429,7 +425,7 @@ if (changedRun) {
     const ref = baseRef || devBranch(root);
     const got = changeSet(root, ref);
     if (!got) {
-      say(2, `ak-check-all: no merge-base with '${ref || "?"}': pass --base <ref> (or set branchStrategy.development)\n`);
+      say(2, `ak-check-all: no merge-base with '${ref || "?"}': pass --base <ref> (or set git.branches.development)\n`);
       process.exit(2);
     }
     cset = got;
@@ -439,14 +435,15 @@ if (changedRun) {
     process.exit(0);
   }
 }
-const skipped0 = at(akConfig(root), "qualityGates", "skippedFiles");
-if (Array.isArray(skipped0)) SKIP = skipped0.filter((g): g is string => typeof g === "string");
+// the kit default's list unless the project sets its own; [] never skips
+const skipped0 = at(akConfig(root), "qualityGates", "skipChecksWhenOnly");
+const SKIP = Array.isArray(skipped0) ? skipped0.filter((g): g is string => typeof g === "string") : [];
 // A glob that cannot compile fails closed: every gate runs, with a notice.
 let skipRes: RegExp[] = [];
 for (const g of SKIP) {
   const re = globRe(g);
   if (!re) {
-    say(1, `ak-check-all: cannot read skippedFiles glob '${g}'; running every gate\n`);
+    say(1, `ak-check-all: cannot read skipChecksWhenOnly glob '${g}'; running every gate\n`);
     skipRes = [];
     break;
   }
@@ -459,7 +456,7 @@ const set = stop ? undefined : changedRun ? cset : changeSet(root, devBranch(roo
 const docsOnly = !!set && set.length > 0 && set.every((f) => skipRes.some((re) => re.test(f)));
 
 const compact = compactMode("ak-check-all");
-const shell = gitBash();
+const shell = bashBin();
 const cwd = root;
 const want = process.env.AK_PARALLEL_JOBS ?? String(Math.floor(os.availableParallelism() / 2)); // default: half the CPUs, leaving the rest for the user
 const JOBS = /^[1-9][0-9]*$/.test(want) ? Number(want) : 1;
@@ -472,10 +469,11 @@ let skipped = 0;
 let group: number[] = []; // indexes of the pending parallel group
 const names: string[] = [];
 const runs: string[] = [];
+const nets: boolean[] = []; // "network": true (the JSON value only): a FAIL line gains " (needs the network)"
 const record = (i: number, name: string, rc: number): void => {
   if (rc === 0) results[i] = `PASS ${name}`;
   else {
-    results[i] = `FAIL ${name}`;
+    results[i] = `FAIL ${name}${nets[i] ? " (needs the network)" : ""}`;
     failed++;
   }
 };
@@ -505,21 +503,25 @@ for (const [i, row] of gates.entries()) {
   const cmd = text(at(row, "run"));
   names.push(name);
   runs.push(cmd);
+  nets.push(at(row, "network") === true);
   const paths = at(row, "paths");
-  if (changedRun && Array.isArray(paths)) {
-    // A glob that cannot compile runs its gate (fail-safe), with a notice.
-    const hit = paths.some((g) => {
+  // hits(files): a changed file matches one of the gate's paths; a glob that cannot compile counts as a match (fail-safe), with a notice.
+  const hits = (files: string[]): boolean =>
+    Array.isArray(paths) &&
+    paths.some((g) => {
       const re = typeof g === "string" ? globRe(g) : undefined;
       if (!re) say(2, `ak-check-all: cannot read paths glob '${String(g)}' of ${name}; running it\n`);
-      return !re || cset.some((f) => re.test(f));
+      return !re || files.some((f) => re.test(f));
     });
-    if (!hit) {
+  if (changedRun && Array.isArray(paths)) {
+    if (!hits(cset)) {
       results[i] = `SKIP ${name} (no changed file matches its paths)`;
       skipped++;
       continue;
     }
-  } else if (docsOnly) {
-    results[i] = `SKIP ${name} (only qualityGates.skippedFiles changed)`;
+  } else if (docsOnly && !(nets[i] && hits(set ?? []))) {
+    // a network check whose paths match a change runs anyway: a requirements.txt fix is a *.txt change
+    results[i] = `SKIP ${name} (only qualityGates.skipChecksWhenOnly files changed)`;
     skipped++;
     continue;
   }
@@ -538,6 +540,11 @@ for (const [i, row] of gates.entries()) {
   record(i, name, await runGate(name, compact, shell, ["-c", cmd], { cwd }));
 }
 if (group.length) await runGroup();
-say(1, `=== summary\n${results.filter((r) => r).map((r) => `${r}\n`).join("")}`);
+const w: ReturnType<typeof weakened> = stepRuns ? weakened(root) : { fail: false };
+if (w.notes) say(1, w.notes);
+say(1, `=== summary\n${[...results, w.line].filter((r) => r).map((r) => `${r}\n`).join("")}`);
 say(1, `check-all: ${gates.length - failed - skipped} passed, ${failed} failed, ${skipped} skipped\n`);
-process.exit(failed === 0 ? 0 : 1);
+if (w.block) say(1, `${w.block}\n`);
+const failedNames = [...names.filter((_, i) => results[i]?.startsWith("FAIL ")), ...(w.fail ? ["weakened-tests"] : [])];
+if (process.env.GITHUB_ACTIONS === "true") say(1, gateAnnotations(failedNames));
+process.exit(failed === 0 && !w.fail ? 0 : 1);

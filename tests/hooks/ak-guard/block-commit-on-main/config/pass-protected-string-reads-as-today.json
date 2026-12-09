@@ -1,0 +1,23 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "description": "A string git.branches.protected protects nothing, as a string protectedBranches did",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "git": {
+      "branches": {
+        "protected": "main"
+      }
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

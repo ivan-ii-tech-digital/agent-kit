@@ -1,6 +1,6 @@
 ---
 name: aside
-description: Answer a mid-task side question read-only, without losing task state or touching files, then auto-resume the task.
+description: Deprecated (removed in the next release; use Claude Code's /btw). Answer a mid-task side question read-only, without losing task state or touching files, then auto-resume the task.
 disable-model-invocation: true
 argument-hint: <side question>
 # No model: line on purpose: a model switch at a large context re-reads it all without the prompt cache.
@@ -14,8 +14,14 @@ $ARGUMENTS
 
 Answer the question above WITHOUT disturbing the task in progress. Rules:
 
+0. **First line, on every use**, printed as written:
+
+   ```text
+   /aside goes away in the next release: use Claude Code's /btw, which answers from what is already in the session. For a question that needs files read, press f in /btw to fork it.
+   ```
+
 1. **Read-only.** No Edit/Write, no state-changing Bash, no commits — regardless of what the answer suggests.
-2. **Fixed response shape:**
+2. **Fixed response shape** (after the first line):
 
    ```
    ASIDE: <the question>

@@ -1,0 +1,20 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-notice.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '{\\n  \"t\": sk-secretvalue}' > {{PROJ}}/.agent-kit/config.json"
+  ],
+  "localConfig": {},
+  "payload": {
+    "session_id": "s-1",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "shown": "agent-kit: .agent-kit/config.json is not valid JSON; it is ignored until fixed, and the kit default and .agent-kit/config.local.json apply. /kit-doctor shows the error.",
+  "shownLacks": [
+    "sk-secretvalue"
+  ]
+}

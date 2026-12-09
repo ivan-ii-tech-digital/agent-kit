@@ -1,13 +1,6 @@
 {
   "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
-  "payload": {
-    "tool_name": "Bash",
-    "tool_input": {
-      "command": "terraform   destroy -auto-approve"
-    },
-    "cwd": "{{PROJ}}"
-  },
-  "expect": "ask",
+  "description": "a listed entry the built-in set covers: the category sentence once, no list sentence",
   "config": {
     "guardrails": {
       "destructiveCommands": [
@@ -16,6 +9,14 @@
       ]
     }
   },
-  "reasonContains": "terraform destroy` is in this project's guardrails.destructiveCommands",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "terraform   destroy -auto-approve"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This deletes the infrastructure its state manages (`terraform destroy`), and nothing here undoes it: check the workspace or stack; `terraform plan -destroy` shows what it would delete. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
   "sweep": true
 }

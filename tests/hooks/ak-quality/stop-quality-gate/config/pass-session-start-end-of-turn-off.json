@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "mkdir -p {{PROJ}}/.tmp"
+  ],
+  "localConfig": {
+    "hooks": {
+      "endOfTurnChecks": "off"
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

@@ -1,6 +1,41 @@
 # Changelog
 
 
+## 0.3.0 (2026-12-09)
+
+### Changed
+
+- `/startup.doc write` reads `.agent-kit/product.md` only when the root `CLAUDE.md` does not already import it.
+- `src/lib.ts` synced: the kit knows the config key `git.ciApp` (ak-git `ak-forge`'s GitHub App for CI calls).
+- `src/lib.ts` synced: the kit knows the config keys `git.ciWorkflow` (default `ci.yml`) and `git.ciHostedOverflow`,
+  read by ak-git's `ak-branch-ci`. Nothing changes in this plugin.
+- `src/lib.ts` synced: the Windows-only paths are gone (drive-letter `fsPath()`, the PATHEXT lookup, `cmdShim()`, the
+  Git Bash search, `AK_PROC_SOURCE=win`); `gitBash()` is now `bashBin()` (`AK_BASH`, else `bash`). No change on Linux or
+  macOS.
+- `/startup.launch` counts Released or Archived roadmap items as shipped, the words `ak-roadmap status` now prints.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.unattendedMerge` switch.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.weakenedTests` switch and the `qualityGates.testFiles` key.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- `src/lib.ts` synced: `runHooks()` skips the checks marked `gate` while the kit config sets `"godMode": true`.
+- `src/lib.ts` synced: `pathChecklists()`.
+- `/startup.brand` asks each interview question about its own step only: items from the read-back's Missing list
+  (size, region, price, who orders) and a menu of example answers stay out of it.
+- `/startup.brand`'s one question per message wins over clarify-first's open-questions list: a conflict or missing
+  fact met during a step is kept and asked on its own after the step's answer is confirmed, never listed beside it.
+
+### Behavior
+
+- Every `startup.*` skill is model-invocable: the agent runs one when you ask in plain words ("check my runway", "plan the launch"); each description opens with "Use when the user asks…", so none fires on its own.
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level; outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+
+### Fixed
+
+- `src/lib.ts` synced: a new `items()` export (jq's `.[]?`).
+- `ak-startup-reviews` reads CRLF files as it reads LF ones: a launch's side-effect checks are no
+  longer dropped, and titles, kill criteria and the last assignment carry no trailing `\r`.
+
 ## 0.2.0 (2026-12-02)
 
 ### Changed

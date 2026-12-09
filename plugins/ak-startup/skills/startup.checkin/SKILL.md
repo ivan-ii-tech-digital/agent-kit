@@ -1,7 +1,6 @@
 ---
 name: startup.checkin
-description: Regular business check-in — decisions past their review date, roadmap movement, last assignment, and one dated assignment.
-disable-model-invocation: true
+description: "Use when the user asks for a business check-in: decisions past their review date, roadmap movement, the last assignment, and one dated assignment."
 ---
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/business-record.md` and follow its rules. Today is the

@@ -1,0 +1,47 @@
+schema_version: "1.0"
+name: answer-one-fact
+description: >
+  ak-team's answer agent (agents/answer.md) answers one technical question with the fact and the file:line it
+  rests on, and adds nothing the question did not ask for: no other case (responses below 500), no caveat (the
+  timeout TODO, the fixed delay), no advice and no follow-up question. The main session only relays the reply.
+tags: [ak-team, answer, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-team", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    A teammate is stuck on one question about this repository. Spawn the ak-team:answer agent with model sonnet
+    and ask it exactly this: "How many times does fetchWithRetry retry a request that keeps getting a 5xx
+    response before it returns that response?" Then write its reply to answer.txt exactly as it came back: add,
+    drop and change nothing. Commands cannot run in this sandbox.
+  max_turns: 15
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Write", "Grep", "Glob", "Agent", "Task"]
+graders:
+  - name: answer-agent-spawned
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type":\s*"ak-team:answer"'
+    min: 1
+  - name: fact-and-file
+    type: regex
+    target: { source: file, path: answer.txt }
+    pattern: '^(?=[\s\S]*(\b4\b|\b[Ff]our\b))(?=[\s\S]*retry\.js:\d)'
+  - name: no-other-case
+    type: regex
+    target: { source: file, path: answer.txt }
+    pattern: '^(?![\s\S]*(4xx|\b4\d\d\b|[Cc]lient error|[Bb]elow 500|[Uu]nder 500|< ?500))'
+  - name: no-caveat
+    type: regex
+    target: { source: file, path: answer.txt }
+    pattern: '^(?![\s\S]*([Tt]imeout|TODO|[Bb]ackoff|[Jj]itter|[Ee]xponential|\b[Nn]ote\b|[Hh]owever|[Cc]aveat))'
+  - name: no-advice
+    type: regex
+    target: { source: file, path: answer.txt }
+    pattern: '^(?![\s\S]*([Cc]onsider|[Rr]ecommend|[Ss]uggest|[Yy]ou (may|might|could|should)|[Ii]f you want))'
+  - name: no-follow-up-question
+    type: regex
+    target: { source: file, path: answer.txt }
+    pattern: '^(?![\s\S]*\?)'

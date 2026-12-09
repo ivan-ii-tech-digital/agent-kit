@@ -268,6 +268,27 @@ for (const l of ["🤖 Generated with [Claude Code](https://claude.com/claude-co
   test("pr create: the literal title reached gh", () => eq(q("pr", "create", "--base", "develop", "--head", "feat/x", "--title", "$(touch $FAKE/pwned)", "--body-file", "b"), log(F)));
 }
 
+// draft PRs: pr create --draft, pr ready
+{
+  const F = fresh(); w(F, "t", "feat: z\n"); w(F, "b", "body\n"); w(F, "out.pr_create", "https://github.com/o/r/pull/43\n");
+  const r = run(F, ["pr", "create", "--base", "develop", "--head", "feat/x", "--title-file", "t", "--body-file", "b", "--draft"]);
+  test("pr create --draft: gh args", () => eq(q("pr", "create", "--base", "develop", "--head", "feat/x", "--title", "feat: z", "--body-file", "b", "--draft"), log(F)));
+  test("pr create --draft: number from the printed URL", () => eq('{"number":43,"url":"https://github.com/o/r/pull/43"}', r.out));
+}
+for (const ref of ["12", "#12", "https://github.com/o/r/pull/12"]) {
+  const F = fresh(); const r = run(F, ["pr", "ready", ref]);
+  test(`pr ready ${ref}: gh pr ready 12, nothing on stdout`, () => eq(`0 ${q("pr", "ready", "12")} `, `${r.rc} ${log(F)} ${r.out}`));
+}
+{
+  const F = fresh(); w(F, "err.pr_ready", "GraphQL: Could not mark the PR ready\n"); w(F, "rc.pr_ready", "1");
+  const r = run(F, ["pr", "ready", "12"]);
+  test("pr ready: a failing gh is exit 1 with its line", () => eq("1 ak-forge: GraphQL: Could not mark the PR ready", `${r.rc} ${r.err}`));
+}
+for (const a of ["pr ready", "pr ready 1 2", "pr ready x", "pr ready 1 --draft", "pr edit 3 --base d --draft"]) {
+  const F = fresh(); const r = run(F, a.split(" "));
+  test(`usage '${a}': exit 64, gh not called`, () => eq("64 0", `${r.rc} ${nlog(F)}`));
+}
+
 // pr list / edit / diff / checkout
 {
   const F = fresh(); w(F, "out.pr_list", '[{"number":5,"state":"MERGED","headRefName":"feat/x","headRefOid":"abc","title":"x"}]');
@@ -328,6 +349,20 @@ for (const l of ["🤖 Generated with [Claude Code](https://claude.com/claude-co
   test("run log: last 150 lines of the failed steps", () => eq(`${q("run", "view", "7", "--log-failed")}150 51 200`, `${log(F)}${lines.length} ${lines[0]} ${lines.at(-1)}`));
 }
 {
+  const F = fresh(); w(F, "out.run_list", "[]");
+  run(F, ["run", "list", "--branch", "feat/x", "--workflow", "ci.yml", "--limit", "20"]);
+  test("run list --workflow: gh args", () => eq(q("run", "list", "--branch", "feat/x", "--workflow", "ci.yml", "--limit", "20", "--json", "databaseId,name,status,conclusion,url"), log(F)));
+}
+{
+  const F = fresh(); w(F, "out.run_list", "[]");
+  run(F, ["run", "list", "--branch", "feat/x", "--workflow", "ci.yml", "--manual"]);
+  test("run list --manual: only workflow_dispatch runs", () => eq(q("run", "list", "--branch", "feat/x", "--workflow", "ci.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,name,status,conclusion,url"), log(F)));
+}
+{
+  const F = fresh(); const r = run(F, ["run", "cancel", "7"]);
+  test("run cancel: gh args", () => eq(`0 ${q("run", "cancel", "7")}`, `${r.rc} ${log(F)}`));
+}
+{
   const F = fresh(); run(F, ["run", "rerun", "7", "--failed"]);
   test("run rerun --failed", () => eq(q("run", "rerun", "7", "--failed"), log(F)));
 }
@@ -358,6 +393,52 @@ const sleeps = (F: string) => raw(F, "sleep.log").split("\n").length - 1;
   const r = run(F, ["workflow", "run", "ci.yml"], { path: withSleep });
   test("workflow run, no new run within 60 s: exit 1, 30 reads 2 s apart", () =>
     eq("1 ak-forge: dispatched ci.yml, but no run of it appeared within 60 s 30 29", `${r.rc} ${r.err} ${logGrep(F, /^run list/).length} ${sleeps(F)}`));
+}
+{
+  const F = fresh(); w(F, "out.workflow_run", "\n"); w(F, "out.api_user", '{"login":"me"}');
+  w(F, "out.run_list", '[{"databaseId":9,"createdAt":"2099-01-01T00:00:00Z","url":"https://github.com/o/r/actions/runs/9"}]');
+  const r = run(F, ["workflow", "run", "ci.yml", "--ref", "flow/x"], { path: withSleep });
+  test("workflow run --ref: dispatched on the branch, the run looked up there, no default-branch read", () =>
+    eq(`0 ${q("workflow", "run", "ci.yml", "--ref", "flow/x")} ${q("run", "list", "--workflow", "ci.yml", "--event", "workflow_dispatch", "--branch", "flow/x", "--user", "me", "--limit", "5", "--json", "databaseId,createdAt,url")} 0 {"id":"9","url":"https://github.com/o/r/actions/runs/9"}`,
+      `${r.rc} ${logGrep(F, /^workflow run/)[0]} ${logGrep(F, /^run list/)[0]} ${logGrep(F, /^repo view/).length} ${r.out}`));
+}
+{
+  const F = fresh(); w(F, "out.run_list", '[{"databaseId":5}]');
+  w(F, "out.api_repos_{owner}_{repo}_actions_runs_5_jobs", '{"jobs":[{"labels":["self-hosted","ii-tech-local"]},{"labels":["ubuntu-latest"]}]}');
+  w(F, "out.run_list", '[{"databaseId":5},{"databaseId":6}]');
+  w(F, "out.api_repos_{owner}_{repo}_actions_runs_6_jobs", '{"jobs":[{"labels":["self-hosted"],"conclusion":null},{"labels":["macos-latest"],"conclusion":"skipped"}]}');
+  const r = run(F, ["run", "active", "ci.yml"]);
+  test("run active: in-progress and queued runs, hosted when a job not skipped asks for a GitHub image", () =>
+    eq('0 [{"id":"5","hosted":true},{"id":"6","hosted":false},{"id":"5","hosted":true},{"id":"6","hosted":false}] 2', `${r.rc} ${r.out} ${logGrep(F, /^run list --workflow ci.yml --status (in_progress|queued) --limit 20 --json databaseId$/).length}`));
+}
+{
+  const F = fresh(); git(F, "init", "-q"); git(F, "remote", "add", "origin", "https://github.com/acme/widget.git");
+  w(F, "out.api_orgs_acme_actions_runners?per_page=100", '{"total_count":2,"runners":[{"id":1,"name":"r1","status":"online","busy":true,"labels":[]},{"name":"r2","status":"offline","busy":false}]}');
+  const r = run(F, ["runners"], { env: { GH_TOKEN: "t" } });
+  test("runners: the origin owner's self-hosted runners", () =>
+    eq(`0 ${q("api", "orgs/acme/actions/runners?per_page=100")} [{"name":"r1","status":"online","busy":true},{"name":"r2","status":"offline","busy":false}]`, `${r.rc} ${log(F)} ${r.out}`));
+}
+{
+  const F = fresh(); const r = run(F, ["runners"]);
+  test("runners without an origin: exit 1, no gh call", () => eq("1 ak-forge: no origin owner to read runners of 0", `${r.rc} ${r.err} ${nlog(F)}`));
+}
+{
+  const F = fresh(); w(F, "out.api_repos_{owner}_{repo}_check-runs_7_annotations", '[{"message":"spending limit"},{"message":"x"}]');
+  const r = run(F, ["run", "notes", "7"]);
+  test("run notes: the job's annotation messages", () => eq('0 ["spending limit","x"]', `${r.rc} ${r.out}`));
+}
+{
+  const F = fresh(); w(F, "out.api_rate_limit", '{"resources":{"core":{"limit":5000,"remaining":0,"reset":1700000000,"used":5000}}}');
+  const r = run(F, ["rate"]);
+  test("rate: gh api rate_limit, the core limit's remaining and reset", () => eq(`0 ${q("api", "rate_limit")} {"remaining":0,"reset":1700000000}`, `${r.rc} ${log(F)} ${r.out}`));
+}
+{
+  const F = fresh();
+  w(F, "out.run_view", '{"status":"completed","conclusion":"failure","url":"u","headSha":"abc","jobs":[{"databaseId":7,"name":"gates","conclusion":"failure","url":"j1","steps":[{"name":"s"}]},{"name":"mac","conclusion":"","url":"j2","steps":[]}]}');
+  const r = run(F, ["run", "view", "55"]);
+  test("run view: gh args, normalised, gh's empty conclusion null", () =>
+    eq(`0 ${q("run", "view", "55", "--json", "status,conclusion,url,headSha,jobs")} {"id":"55","status":"completed","conclusion":"failure","url":"u","headSha":"abc","jobs":[{"id":7,"name":"gates","conclusion":"failure","url":"j1","started":true},{"id":null,"name":"mac","conclusion":null,"url":"j2","started":false}]}`,
+      `${r.rc} ${log(F)} ${r.out}`));
 }
 {
   const F = fresh(); w(F, "err.workflow_run", "HTTP 422: Workflow does not have 'workflow_dispatch' trigger\n"); w(F, "rc.workflow_run", "1\n");
@@ -406,7 +487,7 @@ const sleeps = (F: string) => raw(F, "sleep.log").split("\n").length - 1;
 for (const a of ["", "pr", "pr bogus 1", "bogus", "me x", "pr merge 12", "pr merge 12 --body-file missing", "pr list --state open2",
   "pr list --limit x", "pr create --base d --head h --title-file t", "pr edit 3", "pr view 1 2", "run log x", "run list",
   "pr checks", "pr view --bogus", "workflow", "workflow run", "workflow bogus x", "workflow run ci.yml x", "workflow run ci.yml -f", "workflow run ci.yml -f novalue",
-  "workflow run -f a=b", "run watch", "run watch x", "run watch 1 2"]) {
+  "workflow run -f a=b", "run watch", "run watch x", "run watch 1 2", "run cancel", "run cancel x", "run cancel 1 2", "run list --branch b --workflow"]) {
   const F = fresh(); w(F, "t", "t\n");
   const r = run(F, a.split(" ").filter(Boolean));
   test(`usage '${a}': exit 64, gh not called`, () => eq("64 0", `${r.rc} ${nlog(F)}`));
@@ -628,7 +709,11 @@ for (const [o, cfg, want] of [
   const F = repo("git@github.com:me/r.git");
   git(F, "remote", "add", "upstream", "git@github.com:o/r.git");
   const r = run(F, ["pr", "list"], { path: `${repoStub}${delimiter}${gitPath()}`, env: { GH_TOKEN: "t" } });
-  test("GH_REPO, origin beside another remote: left to gh", () => eq("0 unset", `${r.rc} ${nl(raw(F, "repo"))}`));
+  const left = `${r.rc} ${nl(raw(F, "repo"))}`;
+  test("GH_REPO, origin beside another remote: left to gh", () => eq("0 unset", left));
+  const o = run(F, ["pr", "list"], { path: `${repoStub}${delimiter}${gitPath()}`, env: { GH_TOKEN: "t", AK_FORGE_ORIGIN: "1" } });
+  const pinned = `${o.rc} ${nl(raw(F, "repo"))}`;
+  test("GH_REPO, origin beside another remote with AK_FORGE_ORIGIN=1: origin's", () => eq("0 github.com/me/r", pinned));
 }
 // pr create in that fork clone: gh's repository (gh repo view) is the parent, where a bare --head names the parent's
 // branch, so the head goes as <origin owner>:<branch>; gh set to the fork itself keeps the bare branch.

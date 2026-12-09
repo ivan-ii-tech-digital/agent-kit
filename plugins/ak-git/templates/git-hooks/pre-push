@@ -1,0 +1,102 @@
+#!/bin/sh
+":" /*
+# agent-kit: ak-branch-guard hook (written by `ak-branch-guard install`, which replaces only a file holding this line).
+# One file in two languages: sh runs this part, Node reads it as a comment. The sh part only filters: it exits 0 without
+# starting Node when no protected branch is in play (agentkit.protected matched as sh case patterns; a pattern with a
+# bracket always goes to Node), fails closed when Node is needed but missing, and hands the same stdin to the Node part
+# below, which makes every decision.
+# A hook of the same name that install found here (a hooks manager's, such as husky's, or the project's own) is kept as
+# <hook>.ak-chain and runs last on every path that lets git go on, with the same arguments and stdin; its exit code is
+# this hook's. An sh hook is sourced with $0 kept as this hook's path (husky's stub finds its runner by $0).
+in=
+while IFS= read -r l || [ -n "$l" ]; do
+  in="$in$l
+"
+done
+chain() {
+  [ -f "$0.ak-chain" ] || exit 0
+  IFS= read -r first < "$0.ak-chain" || :
+  case " ${first#??} " in
+    *"/sh "*|*" sh "*) printf '%s' "$in" | sh -c '. "$0.ak-chain"' "$0" "$@" ;;
+    *) printf '%s' "$in" | "$0.ak-chain" "$@" ;;
+  esac
+  exit $?
+}
+# node_part: the Node part below, read from this file and run as CommonJS code given to node -e, so the project's
+# package.json ("type": "module", or none) never decides how Node reads this extension-less file
+node_part() {
+  command -v node >/dev/null 2>&1 || {
+    echo "ak-branch-guard: node is not on PATH, so protected branches cannot be checked; install Node.js, or run ak-branch-guard remove to drop these git hooks" >&2
+    exit 1
+  }
+  printf '%s' "$in" | node --input-type=commonjs -e 'eval(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$0" "$@"
+}
+# AK_BRANCH_GUARD_CHECK (ak-branch-guard status): the Node part alone on this stdin, no filter and no chained hook
+[ -z "$AK_BRANCH_GUARD_CHECK" ] || { node_part "$@"; exit $?; }
+heads=
+while IFS= read -r l; do
+  r=${l#* * }
+  r=${r%% *}
+  case $r in refs/heads/*) heads="$heads ${r#refs/heads/}" ;; esac
+done <<EOF
+$in
+EOF
+[ -n "$heads" ] || chain "$@"
+set -f
+hit=
+for p in $(git config --get-all agentkit.protected); do
+  case $p in *"["*) hit=1 ;; esac
+  for b in $heads; do
+    case $b in $p) hit=1 ;; esac
+  done
+done
+[ -n "$hit" ] || chain "$@"
+node_part "$@" || exit $?
+chain "$@"
+exit $?
+*/
+// Refuses a push that writes or deletes a protected branch on the remote (git config agentkit.protected: names or globs
+// such as release/*): such a branch changes only by pull request. The Node part: plain JavaScript for any Node, no dependency.
+"use strict";
+
+// "<local ref> <local sha> <remote ref> <remote sha>" lines; only a branch on the remote counts
+const rows = require("node:fs")
+  .readFileSync(0, "utf8")
+  .split("\n")
+  .map((l) => l.split(" "))
+  .filter((r) => r.length === 4 && r[2].startsWith("refs/heads/"));
+if (!rows.length) process.exit(0);
+const { execFileSync } = require("node:child_process");
+
+const git = (...args) => {
+  try {
+    return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+// glob(p): * and ? match / too, [..] a class ([!..] or [^..] negated), \x a literal x; no glob character: the exact name
+const glob = (p) => {
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    const end = c === "[" ? p.indexOf("]", i + 2) : -1;
+    if (c === "*") re += "[\\s\\S]*";
+    else if (c === "?") re += "[\\s\\S]";
+    else if (c === "\\" && i + 1 < p.length) re += p[++i].replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    else if (end > 0) {
+      re += `[${p.slice(i + 1, end).replace(/^[!^]/, "^").replace(/\\/g, "\\\\")}]`;
+      i = end;
+    } else re += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+};
+const protectedBy = git("config", "--get-all", "agentkit.protected").split("\n").filter(Boolean).map(glob);
+
+for (const [, , ref] of rows) {
+  const b = ref.slice("refs/heads/".length);
+  if (protectedBy.some((re) => re.test(b))) {
+    process.stderr.write(`refused: '${b}' is a protected branch and changes only by pull request.\n`);
+    process.exit(1);
+  }
+}

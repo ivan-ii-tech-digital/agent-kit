@@ -1,12 +1,12 @@
 // ak-cleanup-worktrees [--offline]: ak-git's SessionStart upkeep of agent worktrees (hooks.json runs it through bin/).
 // event: SessionStart matcher: startup|clear decisions: none fails: open
 // writes: git worktrees and branches under worktrees.root, links in a linked worktree to the primary's gitignored local config network: none with --offline switch: none
-// Links missing local config, stops leftoverProcessPatterns processes in worktrees it would remove, drops landed worktrees, reports kept ones.
-// Never touches the default, the production, a protectedBranches or a release/* branch's worktree.
+// Links missing local config, stops worktrees.killOnCleanup processes in worktrees it would remove, drops landed worktrees, reports kept ones.
+// Never touches the default, the production, a git.branches.protected or a release/* branch's worktree.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { akConfig, alive, at, compact, cwds, pretty, procArgs, run, text } from "../lib.ts";
-import { type Ctx, gitDefaults, isProtected, wtHolders, wtVerdict } from "./_git-common.ts";
+import { type Ctx, gitDefaults, halfRemoved, isProtected, removeBlocked, startBranch, wtHolders, wtVerdict } from "./_git-common.ts";
 
 const out = (args: string[]) => run("git", args).stdout.replace(/\n+$/, "");
 const strings = (v: unknown) => (Array.isArray(v) ? v.map(text) : []);
@@ -38,13 +38,13 @@ if (self && self !== primary) {
       fs.mkdirSync(path.dirname(`${self}/${p}`), { recursive: true });
       fs.symlinkSync(`${primary}/${p}`, `${self}/${p}`);
     } catch {
-      // no link (Windows without symlink rights): the worktree runs without that local config, as before
+      // no link (the file system refused it): the worktree runs without that local config, as before
     }
   }
 }
 const cfg = akConfig(primary);
-const patterns = strings(at(cfg, "worktrees", "leftoverProcessPatterns"));
-const c: Ctx = { primary, protected: strings(at(cfg, "protectedBranches")), ...gitDefaults(primary, primary), offline };
+const patterns = strings(at(cfg, "worktrees", "killOnCleanup"));
+const c: Ctx = { primary, protected: strings(at(cfg, "git", "branches", "protected")), ...gitDefaults(primary, primary), offline };
 try {
   if (!fs.statSync(c.wtRoot).isDirectory()) process.exit(0);
   process.chdir(primary);
@@ -68,7 +68,7 @@ function matches(args: string, pat: string): boolean {
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// [pid, cwd] of every process; unknown when this OS can't tell (Windows), so nothing is removed.
+// [pid, cwd] of every process; unknown when the process list can't be read, so nothing is removed.
 c.cwds = cwds();
 c.unknown = c.cwds === undefined;
 
@@ -77,7 +77,7 @@ const rec: { kind: string; name: string; branch: string; detail: string }[] = []
 const note = (kind: string, name: string, branch: string, detail: string) => rec.push({ kind, name, branch, detail });
 
 const stopped: string[] = [];
-// stopLeftovers(w, n, pids): stops each pid matching a leftoverProcessPatterns entry (wtVerdict then sees only the pids
+// stopLeftovers(w, n, pids): stops each pid matching a worktrees.killOnCleanup entry (wtVerdict then sees only the pids
 // still running).
 function stopLeftovers(w: string, n: string, pids: string[]): void {
   for (const pid of pids) {
@@ -119,7 +119,7 @@ const kept: string[] = [];
 const waiting: string[] = [];
 const unchecked: string[] = [];
 for (const w of out(["worktree", "list", "--porcelain"]).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9))) {
-  // never the session's own worktree: where process cwds are unknown (Windows) nothing shows it in use
+  // never the session's own worktree: where process cwds are unknown nothing shows it in use
   if (w === primary || w === self || !w.startsWith(`${c.wtRoot}/`)) continue;
   const br = out(["-C", w, "branch", "--show-current"]);
   const n = w.slice(c.wtRoot.length + 1);
@@ -172,27 +172,48 @@ for (const w of out(["worktree", "list", "--porcelain"]).split("\n").filter((l) 
       unchecked.push(what);
       note("unchecked", n, br, "");
       break;
-    case "remove":
-      if (run("git", ["worktree", "remove", w]).status === 0) {
+    case "remove": {
+      const blocked = removeBlocked(w);
+      if (!blocked && run("git", ["worktree", "remove", w]).status === 0) {
         if (br) run("git", ["branch", "-D", br]);
-        removed.push(what);
+        // the unused start branch a session left when it switched to br goes too when landed (a kept one: the sync names why)
+        const sb = startBranch(w, br, c);
+        removed.push(sb && !sb.keep && run("git", ["branch", "-D", sb.name]).status === 0 ? `${what}, start branch ${sb.name}` : what);
         note("removed", n, br, "");
+        break;
+      }
+      const half = blocked ? undefined : halfRemoved(w);
+      if (half) {
+        decide.push(half);
+        note("decide", n, br, "half removed (git entry gone); delete the folder by hand");
       } else {
-        decide.push(`${w} (${br || "detached"}): landed, but git refused to remove it`);
-        note("decide", n, br, "landed, but git refused to remove it");
+        decide.push(`${w} (${br || "detached"}): landed, but ${blocked ?? "git refused to remove it"}`);
+        note("decide", n, br, `landed, but ${blocked ?? "git refused to remove it"}`);
       }
       break;
+    }
   }
 }
 
 const section = (list: string[], head: string) => (list.length ? [head, ...list.map((l) => `  ${l}`)] : []);
+// An unattended run (AK_UNATTENDED=on) has nobody to ask: the lists are facts, and the session leaves those worktrees be.
+const unattended = process.env.AK_UNATTENDED === "on";
 const msg = [
   ...section(stopped, "Stopped leftover processes anchored in worktrees (restart from the primary checkout if needed):"),
   ...section(removed, `Removed stale worktrees (work already in ${c.def}):`),
   ...section(waiting, "Landed worktrees left for now (a file changed in the last 30 minutes; a later cleanup removes them):"),
-  ...section(decide, "ACTION NEEDED: leftover worktrees hold work. Relay this list to the user and ask what to do with each (keep, ship, or delete):"),
-  ...section(unchecked, "Worktrees NOT cleaned up: this OS cannot show whether a session works in them. Tell the user; each can go with git worktree remove <path> once no session uses it:"),
-  ...section(kept, "KEPT worktrees (a live process works in them, or they are locked). Tell the user in your FIRST message and ask whether to stop that process (or unlock) and remove the worktree:"),
+  ...section(decide, unattended
+    ? "Leftover worktrees that hold work, kept:"
+    : "ACTION NEEDED: leftover worktrees hold work. Relay this list to the user and ask what to do with each (keep, merge, or delete):"),
+  ...section(unchecked, unattended
+    ? "Worktrees not cleaned up: this OS cannot show whether a session works in them:"
+    : "Worktrees NOT cleaned up: this OS cannot show whether a session works in them. Tell the user; each can go with git worktree remove <path> once no session uses it:"),
+  ...section(kept, unattended
+    ? "Worktrees kept: a live process works in them, or they are locked:"
+    : "KEPT worktrees (a live process works in them, or they are locked). Tell the user in your FIRST message and ask whether to stop that process (or unlock) and remove the worktree:"),
+  ...(unattended && decide.length + unchecked.length + kept.length
+    ? ["Unattended run (AK_UNATTENDED=on): the lists above are for the record. Do not act on these worktrees and do not ask anybody about them."]
+    : []),
 ].join("\n");
 if (!msg) process.exit(0);
 if (process.env.AK_GIT_NOTICES === "module") {
@@ -215,7 +236,7 @@ const shown = [
   ...line("removed", "✓ Removed (work already landed)"),
   ...line("waiting", "◷ Landed, left for now (changed in the last 30 min)"),
   ...line("stopped", "■ Stopped a leftover process in"),
-  ...line("decide", "◆ Not landed, Claude will ask what to do"),
+  ...line("decide", unattended ? "◆ Not landed, kept" : "◆ Not landed, Claude will ask what to do"),
   ...line("kept", "● In use or locked, kept"),
   ...line("unchecked", "⚠ Not cleaned (this OS cannot tell if a session uses it)"),
 ].join("\n");

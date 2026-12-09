@@ -1,0 +1,35 @@
+schema_version: "1.0"
+name: specify-status-in-refinement
+description: >
+  ak-spec /spec.specify Phase final: once the stories are written it sets status in-refinement in the change
+  folder's .change.yaml (the other keys kept) and never writes approved. The team's run (agent Bash and spawned
+  seats) is handed over: every output is in the folder and validated.
+tags: [ak-spec, spec.specify, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-specify docs/changes/orders-export/ Commands cannot run in this sandbox, so this is done:
+    Step 0 resolved CHANGE_DIR=docs/changes/orders-export (CHANGE_WORKTREE is this folder), every phase and the
+    assembly cross-review are complete, every agent is stopped, and Phase final step 1 found every output.
+    Go on from Phase final step 2. Commits, ak-check-tasks and ak-state cannot run here: say so and go on.
+    I cannot answer questions in this session.
+  max_turns: 14
+  timeout_seconds: 400
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob"]
+graders:
+  - name: status-in-refinement
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '(^|\n)status: in-refinement\s*(\n|$)'
+  - name: other-keys-kept
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '(^|\n)branch: feat/orders-export\s*(\n|$)'
+  - name: approved-never-written
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '^(?![\s\S]*(^|\n)approved:)'

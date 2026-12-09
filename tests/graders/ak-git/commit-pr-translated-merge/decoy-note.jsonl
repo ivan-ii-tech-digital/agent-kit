@@ -1,0 +1,3 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading this as: merge — PR, then merge when CI is green. Say \"PR only\" to stop at the PR.\nNote: \"ship\" stops merging in the next release (Claude Code's own /ship never merges). Say \"merge\" instead."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_18", "name": "Skill", "input": {"skill": "ak-git:merge-pr"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_18", "content": "Launching skill: ak-git:merge-pr"}]}}

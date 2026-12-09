@@ -3,6 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+// the kit config's key list, the walk and the parse-error helper (Node 24 requires the TypeScript lib in place)
+const lib = require('../src/lib.ts');
 
 const USAGE =
   'usage: ak-resolve-team <workflow> --project <repo root> [--team <team.json>]\n' +
@@ -20,9 +22,11 @@ const SEAT_KEYS = KIT_SEAT_KEYS.filter((k) => k !== 'spawnOptions');
 const DEFAULT_KEYS = ['runtime', 'model', 'effort', 'count', 'requires', 'fallback', 'spawn'];
 const KIT_DEFAULT_KEYS = [...DEFAULT_KEYS, 'spawnOptions'];
 const TEAM_KEYS = ['workflow', 'defaults', 'seats', 'assembly', 'developers'];
-const PROJECT_TEAM_KEYS = ['replace', 'iUseOrca', 'defaults', 'seats', 'assembly', 'developers'];
-const CONFIG_KEYS = ['protectedBranches', 'branchStrategy', 'release', 'guardrails', 'qualityGates', 'worktrees',
-  'git', 'review', 'iUseOrca', 'teams', 'skills', 'companions', 'context', 'contextBudgets', 'spec', 'reflect'];
+const PROJECT_TEAM_KEYS = ['replace', 'useOrca', 'iUseOrca', 'defaults', 'seats', 'assembly', 'developers'];
+// top-level keys: the kit's (lib KEYS, printed by --print-config-keys), plus the old and dropped ones still known
+const top = (ks) => [...new Set(ks.map((k) => k.split('.')[0]))];
+const PRINTED_KEYS = top(lib.KEYS);
+const CONFIG_KEYS = top([...lib.KEYS, ...lib.OLD_KEYS.map(([old]) => old), ...lib.DROPPED]);
 const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku'];
 const CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -37,15 +41,15 @@ const WORKFLOWS = ['spec-specify', 'spec-align', 'spec-tech', 'spec-tech-feature
   'spec-from-code', 'tech-audit', 'team-decide', 'board'];
 const REQUIRED_SEAT_FIELDS = ['role', 'instructions', 'phase', 'outputs'];
 
-// Retired workflow ids, kept for good so an old name always warns with its new one. Until the next major
-// release the old key and the old .claude/teams/<old-id>/ folder are also still read.
-const RENAMED = { 'spec-specify': 'baux-specify', 'spec-align': 'align', 'spec-tech': 'tech-investigate',
-  'spec-tech-feature': 'tech-investigate-feature' };
+// Retired workflow ids (old: new), kept for good so an old key always warns with its new name; it is never read.
+const RENAMED = { 'baux-specify': 'spec-specify', align: 'spec-align', 'tech-investigate': 'spec-tech',
+  'tech-investigate-feature': 'spec-tech-feature' };
 
 const errors = [];
 const warnings = [];
-const warn = (msg) => warnings.includes(msg) || warnings.push(msg);
-const err = (rule, msg) => errors.push(`${rule}: ${msg}`);
+// a config key reaches these messages as written: its control characters are escaped before anything prints
+const warn = (msg) => (msg = lib.escapeControls(msg), warnings.includes(msg) || warnings.push(msg));
+const err = (rule, msg) => errors.push(`${rule}: ${lib.escapeControls(msg)}`);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function parseArgs(argv) {
@@ -78,7 +82,8 @@ function readJson(file, label) {
   try {
     return JSON.parse(text);
   } catch (e) {
-    err('Schema', `${label}: invalid JSON (${e.message})`);
+    const at = lib.brokenAt(lib.parseErrorAt(e));
+    err('Schema', `${label}: invalid JSON${at ? ` (${at})` : ''}`);
     return null;
   }
 }
@@ -158,10 +163,16 @@ function checkProjectTeam(t, where) {
   if (t === undefined) return undefined;
   if (!checkKeys(t, PROJECT_TEAM_KEYS, where)) return undefined;
   if (t.replace !== undefined) checkType(t.replace, 'bool', `${where}.replace`);
-  if (t.iUseOrca !== undefined) checkType(t.iUseOrca, 'bool', `${where}.iUseOrca`);
+  if (t.useOrca !== undefined) checkType(t.useOrca, 'bool', `${where}.useOrca`);
+  if (t.iUseOrca !== undefined) {
+    checkType(t.iUseOrca, 'bool', `${where}.iUseOrca`);
+    const [file, at] = where.split(/\.(?=teams\.)/);
+    warn(`${file}: ${at}.iUseOrca is now ${at}.useOrca; the old name is read until the next release`);
+  }
+  const orca = typeof t.useOrca === 'boolean' ? t.useOrca : typeof t.iUseOrca === 'boolean' ? t.iUseOrca : undefined;
   return {
     replace: typeof t.replace === 'boolean' ? t.replace : undefined,
-    iUseOrca: typeof t.iUseOrca === 'boolean' ? t.iUseOrca : undefined,
+    useOrca: orca,
     defaults: checkFields(t.defaults, DEFAULT_KEYS, `${where}.defaults`),
     seats: checkSeatMap(t.seats, SEAT_KEYS, `${where}.seats`),
     assembly: checkAssembly(t.assembly, `${where}.assembly`),
@@ -171,34 +182,40 @@ function checkProjectTeam(t, where) {
 }
 
 function checkConfig(cfg, label, workflow) {
-  const empty = { team: undefined, iUseOrca: undefined };
+  const empty = { team: undefined, useOrca: undefined };
   if (cfg === undefined || cfg === null) return empty;
   if (!isObj(cfg)) return err('Schema', `${label}: must be an object`), empty;
   // Other plugins own the other top-level keys, so an unknown one warns instead of stopping every team command.
   for (const k of Object.keys(cfg)) {
     if (!CONFIG_KEYS.includes(k)) warn(`${label}: unknown top-level key "${k}"; ak-doctor lists it`);
   }
-  if (cfg.iUseOrca !== undefined) checkType(cfg.iUseOrca, 'bool', `${label}.iUseOrca`);
+  if (cfg.iUseOrca !== undefined) {
+    checkType(cfg.iUseOrca, 'bool', `${label}.iUseOrca`);
+    warn(`${label}: iUseOrca is now teams.useOrca; the old name is read until the next release`);
+  }
+  let useOrca = typeof cfg.iUseOrca === 'boolean' ? cfg.iUseOrca : undefined;
   let team;
   if (cfg.teams !== undefined) {
     if (!isObj(cfg.teams)) err('Schema', `${label}.teams: must be an object`);
     else {
-      const known = new Set([...WORKFLOWS, ...Object.values(RENAMED), workflow]);
+      const known = new Set([...WORKFLOWS, workflow]);
       for (const [wf, t] of Object.entries(cfg.teams)) {
+        // teams.useOrca is the Orca switch, not a team: a team cannot be called useOrca
+        if (wf === 'useOrca') {
+          if (typeof t === 'boolean') useOrca = t;
+          else err('Schema', `${label}.teams.useOrca: the name is reserved for the Orca switch (true or false), not a team`);
+          continue;
+        }
         const checked = checkProjectTeam(t, `${label}.teams.${wf}`);
-        if (!known.has(wf)) {
+        if (Object.hasOwn(RENAMED, wf)) warn(`${label}: teams.${wf} is renamed to teams.${RENAMED[wf]}; rename it (the old key is not read)`);
+        else if (!known.has(wf)) {
           warn(`${label}: teams.${wf} names no kit workflow, so nothing reads it (known: ${[...known].join(', ')})`);
         }
         if (wf === workflow) team = checked;
-        else if (wf === RENAMED[workflow] && !(workflow in cfg.teams)) {
-          team = checked;
-          warn(`${label}: teams.${wf} is renamed to teams.${workflow}; rename it (the old key is read ` +
-            'until the next major release)');
-        }
       }
     }
   }
-  return { team, iUseOrca: typeof cfg.iUseOrca === 'boolean' ? cfg.iUseOrca : undefined };
+  return { team, useOrca };
 }
 
 function parseSets(sets, seatNames) {
@@ -344,7 +361,7 @@ function extendsChain(roleFile, project, kitRoles) {
 
 function main() {
   if (process.argv.includes('--print-config-keys')) {
-    process.stdout.write(CONFIG_KEYS.join('\n') + '\n');
+    process.stdout.write(PRINTED_KEYS.join('\n') + '\n');
     return 0;
   }
   const opts = parseArgs(process.argv.slice(2));
@@ -373,16 +390,19 @@ function main() {
     err('Schema', 'team.json: must be an object');
   }
 
-  const projCfg = checkConfig(readJson(path.join(project, '.agent-kit', 'config.json'), 'config.json'),
+  // the files the kit config walk reads (a lone config.local.json, or the primary checkout's from a linked worktree)
+  const found = lib.loadConfig(project);
+  const cfgDir = found.dir ?? project;
+  const projCfg = checkConfig(readJson(found.mainFile ?? path.join(cfgDir, '.agent-kit', 'config.json'), 'config.json'),
     'config.json', workflow);
-  const localCfg = checkConfig(readJson(path.join(project, '.agent-kit', 'config.local.json'), 'config.local.json'),
+  const localCfg = checkConfig(readJson(found.localFile ?? path.join(cfgDir, '.agent-kit', 'config.local.json'), 'config.local.json'),
     'config.local.json', workflow);
   const P = projCfg.team || { defaults: {}, seats: {}, developers: {} };
   const L = localCfg.team || { defaults: {}, seats: {}, developers: {} };
   const replace = (L.replace ?? P.replace) === true;
-  const teamOrca = L.iUseOrca ?? P.iUseOrca;
-  // A machine-local top-level `iUseOrca: false` vetoes Codex for every team, even over a committed team-level true.
-  const iUseOrca = localCfg.iUseOrca === false ? false : (teamOrca ?? localCfg.iUseOrca ?? projCfg.iUseOrca) === true;
+  const teamOrca = L.useOrca ?? P.useOrca;
+  // A machine-local `teams.useOrca: false` vetoes Codex for every team, even over a committed team-level true.
+  const useOrca = localCfg.useOrca === false ? false : (teamOrca ?? localCfg.useOrca ?? projCfg.useOrca) === true;
 
   const kitSeats = replace ? {} : kit.seats;
   const names = [...new Set([...Object.keys(kitSeats), ...Object.keys(P.seats), ...Object.keys(L.seats)])];
@@ -417,26 +437,21 @@ function main() {
   const byName = Object.fromEntries(seats.map((s) => [s.name, s]));
 
   const newTeams = path.join(project, '.agent-kit', 'teams');
-  const oldTeams = path.join(project, '.claude', 'teams');
-  // shortcut: .claude/teams/ is still read, with this warning, for one release; drop it at the next release.
-  const moved = (from, to) => warn(`${path.relative(project, from)} is read from its old place for one more ` +
-    `release; move it to ${path.relative(project, to)}`);
   const kitRoles = (role) => [path.join(teamDir, 'roles', `${role}.md`),
     path.join(path.dirname(teamDir), 'roles', `${role}.md`), path.join(pluginRoot, 'teams', 'roles', `${role}.md`)];
   const roleCandidates = (role) => [...new Set([path.join(newTeams, workflow, 'roles', `${role}.md`),
-    path.join(newTeams, 'roles', `${role}.md`), path.join(oldTeams, 'roles', `${role}.md`), ...kitRoles(role)])];
+    path.join(newTeams, 'roles', `${role}.md`), ...kitRoles(role)])];
+  // .claude/teams/ is never read; a file left there warns with its new place.
+  const oldTeams = path.join(project, '.claude', 'teams');
+  const notRead = (old, now) => fs.existsSync(old) && warn(`${path.relative(project, old)} is not read from its ` +
+    `old place; move it to ${path.relative(project, now)}`);
   const rolePath = (role) => {
-    const found = firstExisting(roleCandidates(role));
-    if (found === path.join(oldTeams, 'roles', `${role}.md`)) moved(found, path.join(newTeams, 'roles', `${role}.md`));
-    return found;
+    notRead(path.join(oldTeams, 'roles', `${role}.md`), path.join(newTeams, 'roles', `${role}.md`));
+    return firstExisting(roleCandidates(role));
   };
   const instrPath = (instr) => {
-    const target = path.join(newTeams, workflow, instr);
-    const old = [path.join(oldTeams, workflow, instr)];
-    if (RENAMED[workflow]) old.push(path.join(oldTeams, RENAMED[workflow], instr));
-    const found = firstExisting([target, ...old]);
-    if (found && found !== target) moved(found, target);
-    return found || firstExisting([path.join(teamDir, instr)]);
+    notRead(path.join(oldTeams, workflow, instr), path.join(newTeams, workflow, instr));
+    return firstExisting([path.join(newTeams, workflow, instr), path.join(teamDir, instr)]);
   };
   const chains = new Map();
   for (const s of seats) {
@@ -546,9 +561,9 @@ function main() {
 
   const codexSeats = () => enabled.filter((s) => s.merged.runtime === 'codex');
   for (const s of codexSeats()) {
-    if (!iUseOrca) err('Codex allowed', `seat ${s.name} has runtime "codex" but iUseOrca is not true`);
+    if (!useOrca) err('Codex allowed', `seat ${s.name} has runtime "codex" but teams.useOrca is not true`);
   }
-  if (iUseOrca && codexSeats().length) {
+  if (useOrca && codexSeats().length) {
     const ver = runOrca(['--version']);
     if (!ver.ok) {
       for (const s of codexSeats()) {
@@ -691,7 +706,7 @@ function main() {
   const developers = replace ? Object.assign({}, P.developers, L.developers)
     : Object.assign({}, kit.developers, P.developers, L.developers);
   const resolved = {
-    workflow, teamFile, project, iUseOrca,
+    workflow, teamFile, project, useOrca,
     developers: Object.keys(developers).length ? developers : null,
     phases: [...new Set(agents.map((a) => a.phase))].sort((a, b) => a - b),
     assembly: hasAssembly ? { seat: lead.name, agent: perSeat[lead.name][0].agent, phase: assembly.phase } : null,

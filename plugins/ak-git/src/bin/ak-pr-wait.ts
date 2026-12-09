@@ -3,14 +3,18 @@
 // Each poll runs the sibling `ak-forge pr view <PR>` (state, mergeCommit), then `ak-forge pr checks <PR>`.
 // Prints a line only when the state changes, so a background run's tail is the verdict. Never merges.
 // Exit: 0 green (all pass/skipping, re-read after 30 s; "green: <n>/<n> checks at <headSha>", the head the PR view read
-//       before and after those checks: merge-pr merges only that sha), 1 a check failed or was cancelled (FAIL <name> <link>),
-//       2 timeout (the pending names), 3 no checks after a 60 s wait, 4 gh missing, not authenticated or failing,
+//       before and after those checks: merge-pr merges only that sha), 1 a check failed or was cancelled (FAIL <name> <link>;
+//       a failed GitHub Actions job adds " (<gate>, …)" when its annotations name failed gates: _git-common's failedGates),
+//       2 timeout (the pending names), 3 no checks after a 60 s wait ("workflows match this change (<files>), but none
+//       started" when the head's GitHub Actions workflows would run, else "CI has not started"), 4 gh missing, not authenticated or failing,
 //       5 merged meanwhile (with --sync: ak-git-sync next to this script ran and succeeded), 6 closed without merge,
 //       7 merged but --sync's ak-git-sync failed, 8 every pending check is a manual job that blocks the pipeline
-//       (GitLab; "manual job <names> blocks the pipeline"), 64 usage. The CLI named in messages (gh or glab) comes from
+//       (GitLab; "manual job <names> blocks the pipeline"), 9 no checks after a 60 s wait and none expected: every GitHub
+//       Actions workflow at the head skips this PR by its events or filters ("no checks expected at <headSha>: …";
+//       merge-pr asks before merging), 64 usage. The CLI named in messages (gh or glab) comes from
 //       `ak-forge which`; exit 4 also covers an unset or invalid forge (ak-forge's own line).
 // --sync on a merged PR first deletes its remote head branch (GitHub auto-delete stays off: a promotion PR's head is
-// develop): kept when protected (protectedBranches, branchStrategy development/production, release/*), a fork, already
+// develop): kept when protected (git.branches.protected, .development, .production, release/*), a fork, already
 // gone, or its tip is no longer headSha; prints `deleted remote branch <head>` or `kept remote branch <head>: <why>`.
 // A failed delete does not change the exit code.
 // AK_PR_WAIT_SLEEP_LOG (tests): each wait appends its seconds to that file and lasts 0.05 s instead.
@@ -18,7 +22,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { akConfig, at, run, runBin, text } from "../lib.ts";
-import { type Ctx, deleteRemoteHead, gitDefaults, isProtected } from "./_git-common.ts";
+import { workflowRuns } from "./_ci-expect.ts";
+import { type Ctx, deleteRemoteHead, failedGates, gitDefaults, isProtected } from "./_git-common.ts";
 
 const say = (s: string) => process.stdout.write(`${s}\n`);
 const usage = (): never => {
@@ -92,18 +97,20 @@ function deleteHead(): void {
   if (!/^[A-Za-z0-9._/-]+$/.test(head)) return void say(`kept remote branch ${head}: the name holds shell characters`);
   if (cross !== "false") return void say(`kept remote branch ${head}: the PR comes from a fork`);
   const primary = /^worktree (.*)$/m.exec(run("git", ["worktree", "list", "--porcelain"]).stdout)?.[1] ?? "";
-  const pb = at(akConfig(primary), "protectedBranches");
+  const pb = at(akConfig(primary), "git", "branches", "protected");
   const c: Ctx = { primary, protected: Array.isArray(pb) ? pb.map(text) : [], ...gitDefaults(primary, primary) };
   if (isProtected(head, c)) return void say(`kept remote branch ${head}: protected`);
   say(deleteRemoteHead(head, oid, false));
 }
 
 let sha = "";
+let view: unknown;
 // state(): merged or closed by hand meanwhile: that verdict wins over the checks; sets sha, the head it read
 function state(): void {
   const r = forge("pr", "view", pr);
   if (r.status !== 0) ghFail(r.stderr);
   const v = parse(r.stdout);
+  view = v;
   sha = text(at(v, "headSha"));
   const st = str(at(v, "state"));
   const mc = at(v, "mergeCommit");
@@ -121,6 +128,28 @@ function state(): void {
   if (st.startsWith("CLOSED")) (say("closed without merge"), process.exit(6));
 }
 
+// expected(): with no checks, the head's GitHub Actions workflows that run for this PR (their files, comma-joined), false
+// when none does, "" when that cannot be told (GitLab, the head not in this clone, a workflow outside what
+// _ci-expect reads, a failed diff).
+function expected(): string | false {
+  if (kind !== "github" || !/^[0-9a-f]{7,64}$/.test(sha) || run("git", ["cat-file", "-e", `${sha}^{commit}`]).status !== 0) return "";
+  const d = forge("pr", "diff", pr, "--name-only");
+  if (d.status !== 0) return "";
+  const p = { files: d.stdout.split("\n").filter(Boolean), base: text(at(view, "base")), head: text(at(view, "head")) };
+  const wfs = run("git", ["ls-tree", "--name-only", sha, ".github/workflows/"]).stdout.split("\n").filter((f) => /\.ya?ml$/.test(f));
+  const runs = wfs.map((f) => [f, workflowRuns(run("git", ["show", `${sha}:${f}`]).stdout, p)] as const);
+  const yes = runs.filter(([, r]) => r === true).map(([f]) => f);
+  if (yes.length) return yes.join(", ");
+  return runs.some(([, r]) => r === undefined) ? "" : false;
+}
+
+// gates(link): a failed GitHub Actions job's " (<gate>, …)" from its annotations (one call, only once a check failed)
+function gates(link: string): string {
+  const job = /\/actions\/runs\/[0-9]+\/job\/([0-9]+)/.exec(link)?.[1];
+  const n = job ? forge("run", "notes", job) : undefined;
+  return n?.status === 0 ? failedGates(n.stdout) : "";
+}
+
 let last = "";
 let emptyWaited = false;
 const once = (s: string) => {
@@ -132,7 +161,12 @@ for (;;) {
   const all = checks();
   const total = all.length;
   if (total === 0) {
-    if (emptyWaited) (say("no checks: CI has not started"), process.exit(3));
+    if (emptyWaited) {
+      const e = expected();
+      if (e === false) (say(`no checks expected at ${sha}: no GitHub Actions workflow runs for this change (its events or filters skip it)`), process.exit(9));
+      say(e ? `no checks: workflows match this change (${e}), but none started; see the forge's status page` : "no checks: CI has not started");
+      process.exit(3);
+    }
     once("no checks yet: re-reading in 60 s");
     emptyWaited = true;
     wait(60);
@@ -140,7 +174,7 @@ for (;;) {
   }
   const fails = all
     .filter((x) => x.bucket === "fail" || x.bucket === "cancel")
-    .map((x) => `FAIL ${str(x.name)} ${str(x.link)}${x.bucket === "cancel" ? " (cancelled)" : ""}`);
+    .map((x) => `FAIL ${str(x.name)} ${str(x.link)}${x.bucket === "cancel" ? " (cancelled)" : gates(str(x.link))}`);
   if (fails.length) (say(fails.join("\n")), process.exit(1));
   const pending = all.filter((x) => x.bucket !== "pass" && x.bucket !== "skipping");
   if (pending.length && pending.every((x) => x.blocking === true)) {

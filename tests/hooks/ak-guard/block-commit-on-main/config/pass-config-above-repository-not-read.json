@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "description": "A .agent-kit/ above the repository is no longer read: its protected branches do not apply inside the repository",
+  "setup": [
+    "git init -q -b main {{PROJ}}/repo",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/repo commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "protectedBranches": [
+      "main"
+    ]
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m x"
+    },
+    "cwd": "{{PROJ}}/repo"
+  },
+  "expect": "pass"
+}

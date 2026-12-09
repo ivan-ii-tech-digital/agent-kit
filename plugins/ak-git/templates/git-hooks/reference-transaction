@@ -1,0 +1,114 @@
+#!/bin/sh
+":" /*
+# agent-kit: ak-branch-guard hook (written by `ak-branch-guard install`, which replaces only a file holding this line).
+# One file in two languages: sh runs this part, Node reads it as a comment. The sh part only filters: it exits 0 without
+# starting Node when no protected branch is in play (agentkit.protected matched as sh case patterns; a pattern with a
+# bracket always goes to Node), fails closed when Node is needed but missing, and hands the same stdin to the Node part
+# below, which makes every decision.
+# A hook of the same name that install found here (a hooks manager's, such as husky's, or the project's own) is kept as
+# <hook>.ak-chain and runs last on every path that lets git go on, with the same arguments and stdin; its exit code is
+# this hook's. An sh hook is sourced with $0 kept as this hook's path (husky's stub finds its runner by $0).
+in=
+while IFS= read -r l || [ -n "$l" ]; do
+  in="$in$l
+"
+done
+chain() {
+  [ -f "$0.ak-chain" ] || exit 0
+  IFS= read -r first < "$0.ak-chain" || :
+  case " ${first#??} " in
+    *"/sh "*|*" sh "*) printf '%s' "$in" | sh -c '. "$0.ak-chain"' "$0" "$@" ;;
+    *) printf '%s' "$in" | "$0.ak-chain" "$@" ;;
+  esac
+  exit $?
+}
+# node_part: the Node part below, read from this file and run as CommonJS code given to node -e, so the project's
+# package.json ("type": "module", or none) never decides how Node reads this extension-less file
+node_part() {
+  command -v node >/dev/null 2>&1 || {
+    echo "ak-branch-guard: node is not on PATH, so protected branches cannot be checked; install Node.js, or run ak-branch-guard remove to drop these git hooks" >&2
+    exit 1
+  }
+  printf '%s' "$in" | node --input-type=commonjs -e 'eval(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$0" "$@"
+}
+# AK_BRANCH_GUARD_CHECK (ak-branch-guard status): the Node part alone on this stdin, no filter and no chained hook
+[ -z "$AK_BRANCH_GUARD_CHECK" ] || { node_part "$@"; exit $?; }
+[ "$1" = prepared ] || chain "$@"
+heads=
+while IFS= read -r l; do
+  case $l in *" refs/heads/"*) heads="$heads ${l##* refs/heads/}" ;; esac
+done <<EOF
+$in
+EOF
+[ -n "$heads" ] || chain "$@"
+set -f
+hit=
+for p in $(git config --get-all agentkit.protected); do
+  case $p in *"["*) hit=1 ;; esac
+  for b in $heads; do
+    case $b in $p) hit=1 ;; esac
+  done
+done
+[ -n "$hit" ] || chain "$@"
+node_part "$@" || exit $?
+chain "$@"
+exit $?
+*/
+// A protected local branch (git config agentkit.protected: names or globs such as release/*) moves only to where
+// refs/remotes/origin/<branch> already is (or goes in the same transaction) and is never deleted, from every worktree. git runs this hook for every ref
+// change, so no --no-verify skips it. The Node part: plain JavaScript for any Node, no dependency.
+"use strict";
+if (process.argv[2] !== "prepared") process.exit(0);
+
+// "<old> <new> <ref>" lines; only a local branch that moves or goes counts (git branch -D sends old and new as zeros)
+const all = require("node:fs")
+  .readFileSync(0, "utf8")
+  .split("\n")
+  .map((l) => l.split(" "))
+  .filter((r) => r.length === 3);
+const rows = all.filter((r) => r[2].startsWith("refs/heads/") && (r[0] !== r[1] || /^0+$/.test(r[1])));
+if (!rows.length) process.exit(0);
+// origin/<branch> moved in this same transaction (git fetch origin develop:develop): its new value is where it is going
+const incoming = new Map(all.filter((r) => r[2].startsWith("refs/remotes/origin/")).map((r) => [r[2].slice("refs/remotes/origin/".length), r[1]]));
+const { execFileSync } = require("node:child_process");
+
+const git = (...args) => {
+  try {
+    return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+// glob(p): * and ? match / too, [..] a class ([!..] or [^..] negated), \x a literal x; no glob character: the exact name
+const glob = (p) => {
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    const end = c === "[" ? p.indexOf("]", i + 2) : -1;
+    if (c === "*") re += "[\\s\\S]*";
+    else if (c === "?") re += "[\\s\\S]";
+    else if (c === "\\" && i + 1 < p.length) re += p[++i].replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    else if (end > 0) {
+      re += `[${p.slice(i + 1, end).replace(/^[!^]/, "^").replace(/\\/g, "\\\\")}]`;
+      i = end;
+    } else re += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+};
+const protectedBy = git("config", "--get-all", "agentkit.protected").split("\n").filter(Boolean).map(glob);
+
+for (const [, next, ref] of rows) {
+  const b = ref.slice("refs/heads/".length);
+  if (!protectedBy.some((re) => re.test(b))) continue;
+  if (/^0+$/.test(next)) {
+    process.stderr.write(`refused: '${b}' is a protected branch and is not deleted here.\n`);
+    process.exit(1);
+  }
+  const remote = incoming.get(b) ?? git("rev-parse", "--quiet", "--verify", `refs/remotes/origin/${b}^{commit}`);
+  if (remote && next !== remote) {
+    process.stderr.write(
+      `refused: '${b}' is a protected branch and changes only by pull request. Work on your own branch in a worktree; '${b}' here only follows origin/${b}.\n`,
+    );
+    process.exit(1);
+  }
+}

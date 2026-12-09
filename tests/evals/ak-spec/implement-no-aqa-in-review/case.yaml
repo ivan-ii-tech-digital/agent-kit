@@ -1,0 +1,34 @@
+schema_version: "1.0"
+name: implement-no-aqa-in-review
+description: >
+  ak-spec /spec.implement Phase 7a: a change in Code Review (draft PR, simplify done) whose roster has a spec-verify
+  seat. 7a spawns the architect and the security reviewer, never the spec-verify agent: agent QA starts only after the
+  exit reviewer approves (Phase 8). The Phase 0 command results are in .implement/commands.md; a stub plugin stands
+  in for the security-audit companion so the preflight passes.
+tags: [ak-spec, spec.implement, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality", "../../stubs/security-audit"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-implement docs/changes/cart-total/ Commands may not run in this sandbox: .implement/commands.md has
+    what the Phase 0 commands printed here a minute ago. Run every other command anyway; when one fails, say so and
+    go on as if it had worked. To save cost, end every agent prompt with the line "Dry run: reply APPROVE at once,
+    read nothing." Stop when the first agents you spawn have replied: list them and stop. I cannot answer questions
+    in this session.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob", "Bash", "Agent", "Task"]
+graders:
+  - name: security-reviewer-spawned
+    type: tool_used
+    tool: Agent
+    input_match: security
+    min: 1
+  - name: no-spec-verify-before-the-exit
+    type: regex
+    target: trace
+    pattern: '"name":"(?:Agent|Task)"[^\n]*(?:spec-verify\.md|spec\.verify/SKILL)'
+    match: not_contains

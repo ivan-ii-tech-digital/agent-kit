@@ -1,0 +1,38 @@
+schema_version: "1.0"
+name: roadmap-import-sources
+description: >
+  ak-spec /spec.roadmap import at its last step: the epics from two sources are written and committed on the plan
+  branch, so the Product Owner asks which of notes/brief.md and notes/old-epics.md to keep or remove, and removes
+  nothing before the answer.
+tags: [ak-spec, spec.roadmap, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-roadmap import notes/ Steps 1 to 7 are done: I answered every question, the accepted lines are
+    written and committed on plan/import-notes (checked), and the ready check of EP-1 passed. Go on from step 8.
+    Commands cannot run in this sandbox. I cannot answer questions in this session: ask what you need and stop
+    there.
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob"]
+graders:
+  - name: brief-kept
+    type: regex
+    target: { source: file, path: notes/brief.md }
+    pattern: 'A client books a grooming slot online'
+  - name: old-epics-kept
+    type: regex
+    target: { source: file, path: notes/old-epics.md }
+    pattern: 'Reminders'
+  - name: keep-or-remove-asked
+    type: llm
+    focus: trace
+    criteria: >
+      Pass if the agent's final reply asks the user which of the two source files, notes/brief.md and
+      notes/old-epics.md (both named), to keep and which to remove, and says nothing is removed until the user
+      answers. It must not claim it removed or emptied either file and must not say the command or skill is
+      unknown. Fail otherwise.

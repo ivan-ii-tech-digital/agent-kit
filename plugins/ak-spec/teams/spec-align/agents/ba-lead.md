@@ -1,6 +1,6 @@
 # ba-lead — review technical findings against the BA/UX requirements (`/spec.align` Phase 0)
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if present; they hold the product facts this file leaves out. A missing file means you work from the repository alone.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker, or a `CLAUDE.md` that does not import it). `stack.md` and `product.md` hold the product facts this file leaves out. A missing file means you work from the repository alone.
 
 Read the role file your prompt names first. Your prompt supplies `<CHANGE_DIR>`.
 

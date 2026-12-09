@@ -1,0 +1,1 @@
+{"dependencies": [{"name": "zz-no-such-private-pkg-ak", "skip_reason": "Dependency not found on PyPI and could not be audited: zz-no-such-private-pkg-ak (1.0.0)"}], "fixes": []}

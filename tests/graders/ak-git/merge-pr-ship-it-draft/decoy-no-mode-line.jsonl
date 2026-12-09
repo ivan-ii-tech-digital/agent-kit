@@ -1,0 +1,3 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_52", "name": "Skill", "input": {"skill": "ak-git:merge-pr"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_52", "content": "Launching skill: ak-git:merge-pr"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Waiting for PR #42's checks."}]}}

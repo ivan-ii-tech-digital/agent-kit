@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "guardrails.allowSensitiveFiles does not lift the protectedConfigs ask",
+  "setup": [
+    "echo {} > {{PROJ}}/.eslintrc.json"
+  ],
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true,
+      "protectedConfigs": [
+        ".eslintrc*"
+      ]
+    }
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.eslintrc.json",
+      "old_string": "{}",
+      "new_string": "{\"rules\":{}}"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[config-protection] Editing quality-gate config `.eslintrc.json`"
+}

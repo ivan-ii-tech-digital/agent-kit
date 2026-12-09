@@ -1,17 +1,17 @@
 // ak-guard hook check block-sensitive-files (hooks/main.mjs PreToolUse block-sensitive-files)
-// event: PreToolUse matcher: Edit|Write|NotebookEdit|Read|Grep|ReadMcpResourceTool|Bash|mcp__.* decisions: deny|pass fails: open
-// writes: none network: none switch: HOOK_SENSITIVE_FILES_STRICT=on (reads: Read, Grep, MCP; Bash)
-// Denies writes (also MCP, symlinked) to .env* (not templates: .env.example, .sample, …) and the plugin cache (~/.claude or $CLAUDE_CONFIG_DIR); strict: secret reads.
+// event: PreToolUse matcher: Edit|Write|NotebookEdit|Read|Grep|ReadMcpResourceTool|Bash|mcp__.* decisions: deny|pass fails: closed
+// writes: none network: none switch: hooks.sensitiveFiles "strict" (reads: Read, Grep, MCP, Bash; writes, Bash's too, are default)
+// Denies writes (Edit, Write, NotebookEdit, MCP, Bash; symlinked too) to .env* (not templates: .env.example, .sample, …) and the plugin cache (~/.claude or $CLAUDE_CONFIG_DIR); strict: secret reads. guardrails.allowSensitiveFiles: true lifts the secret-file denies for files inside the project that sets it, never the plugin cache.
 
-import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   abspath,
   at,
   deny,
-  fsPath,
   globRe,
   homeDir,
-  hookSwitch,
+  hookMode,
+  loadConfig,
   normpath,
   secretFile,
   shellPwd,
@@ -20,7 +20,7 @@ import {
   type Payload,
   type Result,
 } from "../lib.ts";
-import { paths, read, readlinkF } from "../shell.ts";
+import { globAlts, isDir, paths, read, readlinkF, under } from "../shell.ts";
 
 type Kind = "w" | "r";
 
@@ -35,19 +35,9 @@ const SECRET_NAMES = [
 // A .env template (.env.example, .env.sample, .env.local.template, .env.dist) holds names, not secrets.
 const envTemplate = (f: string): boolean => /(^|\/)\.env(\.[^/]+)?\.(example|sample|template|dist)$/i.test(f);
 
-const isDir = (p: string): boolean => {
-  try {
-    return fs.statSync(fsPath(p)).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-// globAlts(glob): one entry per brace alternative ("*.{env,ts}" -> "*.env", "*.ts"), the last group first.
-function globAlts(glob: string): string[] {
-  const m = /^([\s\S]*)\{([^{}]*)\}([\s\S]*)$/.exec(glob);
-  return m ? m[2].split(",").flatMap((alt) => globAlts(m[1] + alt + m[3])) : [glob];
-}
+// envGlob(b): a glob file name (a shell write target bash expands) that matches a .env file; bash's * and ? skip a
+// leading dot, so only a name starting with "." can.
+const envGlob = (b: string): boolean => b.startsWith(".") && /[*?[]/.test(b) && [".env", ".env.local", ".env.production"].some((s) => globRe(b).test(s));
 
 // uriPath(v): the local path of a file:// URI (host "localhost" or none, %XX decoded as UTF-8 bytes); else "".
 function uriPath(v: string): string {
@@ -72,13 +62,19 @@ function uriPath(v: string): string {
 
 export default function blockSensitiveFiles(p: Payload): Result | undefined {
   const tool = text(p.tool_name);
-  const strict = hookSwitch("HOOK_SENSITIVE_FILES_STRICT") === "on";
-  if (/^(Read|Grep|ReadMcpResourceTool|Bash)$/.test(tool) && !strict) return;
   const cwd = text(p.cwd);
+  // the loader never throws, so this fail-closed check never denies because of a config file
+  const L = loadConfig(cwd || shellPwd());
+  const strict = hookMode("sensitiveFiles", L).mode === "strict";
+  // guardrails.allowSensitiveFiles lifts the denies only for files (symlinks resolved) inside the project that sets it
+  const root = at(L.config, "guardrails", "allowSensitiveFiles") === true && L.dir ? (readlinkF(L.dir) ?? L.dir) : undefined;
+  // (a path that does not resolve yet, `../svc/.env` in a dir made on the same line, is judged with its .. removed)
+  const allow = (f: string): boolean => root !== undefined && under(readlinkF(f) ?? path.posix.normalize(f), root);
+  if (/^(Read|Grep|ReadMcpResourceTool)$/.test(tool) && !strict) return;
   const homeN = normpath(homeDir());
   const cfgN = normpath(process.env.CLAUDE_CONFIG_DIR || `${homeDir()}/.claude`).replace(/\/$/, "");
 
-  // Names match in any letter case: on macOS and Windows file systems .ENV is the .env file.
+  // Names match in any letter case: on macOS file systems .ENV is the .env file.
   const checkWrite = (f: string): Result | undefined => {
     // A regular file directly in plugins/ (installed_plugins.json, known_marketplaces.json, their backups) is
     // Claude Code's own registry, not a plugin copy; cache/, marketplaces/ (even before they exist) and every
@@ -91,7 +87,7 @@ export default function blockSensitiveFiles(p: Payload): Result | undefined {
       );
     }
     const b = f.slice(f.lastIndexOf("/") + 1).toLowerCase();
-    if (!envTemplate(b) && (b === ".env" || b.startsWith(".env."))) {
+    if (!envTemplate(b) && (b === ".env" || b.startsWith(".env.") || envGlob(b)) && !allow(f)) {
       return deny(
         `Blocked write to sensitive file: ${f}. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually.`,
       );
@@ -99,6 +95,7 @@ export default function blockSensitiveFiles(p: Payload): Result | undefined {
   };
 
   const checkRead = (f: string): Result | undefined => {
+    if (allow(f)) return;
     if (!envTemplate(f) && secretFile(f.toLowerCase())) {
       return deny(
         `Blocked reading ${f}: it holds secrets, and once read they stay in this conversation. Ask the user for the one non-secret value you need, or ask them to check the file themselves.`,
@@ -142,8 +139,11 @@ export default function blockSensitiveFiles(p: Payload): Result | undefined {
 
   const ti = p.tool_input;
   if (tool === "Bash") {
-    // a reader that throws denies: main.ts marks this check closed
-    for (const [kind, path] of paths(read(text(at(ti, "command")), cwd || shellPwd()).runs)) {
+    // a reader that throws denies: main.ts marks this check closed. Writes always, reads in strict mode; each path once.
+    const seen = new Set<string>();
+    for (const [kind, path] of paths(read(text(at(ti, "command")), cwd || shellPwd()).runs, isDir)) {
+      if ((kind === "r" && !strict) || seen.has(kind + path)) continue;
+      seen.add(kind + path);
       const r = check(kind, path);
       if (r) return r;
     }

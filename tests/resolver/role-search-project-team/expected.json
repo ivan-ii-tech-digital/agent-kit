@@ -2,7 +2,7 @@
   "workflow": "spec-specify",
   "teamFile": "{{KIT}}/teams/spec-specify/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": null,
   "phases": [
     0,
@@ -121,5 +121,7 @@
       "folded": []
     }
   ],
-  "warnings": []
+  "warnings": [
+    ".claude/teams/roles/designer.md is not read from its old place; move it to .agent-kit/teams/roles/designer.md"
+  ]
 }

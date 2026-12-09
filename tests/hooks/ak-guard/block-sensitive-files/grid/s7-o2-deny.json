@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "status x operation grid: state s7, operation o2",
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "tee ~/.claude/plugins/cache/x/a < y"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/.claude/plugins/cache/x/a. Installed plugin files are copies that the next install or update overwrites. Fix the plugin at its source (the marketplace repository) instead. (ak-guard: block-sensitive-files; only godMode turns it off)",
+  "sweep": true
+}

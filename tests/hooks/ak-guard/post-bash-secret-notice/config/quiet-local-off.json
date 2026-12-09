@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/post-bash-secret-notice.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "localConfig": {
+    "hooks": {
+      "secretNotice": "off"
+    }
+  },
+  "payload": {
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "some-command"
+    },
+    "tool_response": {
+      "stdout": "aws_access_key_id = AKIAAAAAAAAAAAAAAAAA\n",
+      "stderr": ""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "noContext": true
+}

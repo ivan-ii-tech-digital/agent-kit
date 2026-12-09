@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "the reason names the path after a cd (no sweep: a leading cd is the case)",
+  "setup": [
+    "mkdir app"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cd app && echo K=1 > .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/app/.env. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually. (ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)",
+  "sweep": false
+}

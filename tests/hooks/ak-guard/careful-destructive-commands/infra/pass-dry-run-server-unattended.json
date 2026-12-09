@@ -1,0 +1,16 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "a dry run deletes nothing, also unattended (the safer form the ask names)",
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "kubectl delete ns x --dry-run=server"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

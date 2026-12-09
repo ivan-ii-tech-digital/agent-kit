@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "the own-scope pass covers files, not data outside the repository",
+  "setup": [
+    "git init -q -b main main",
+    "git -C main commit -q --allow-empty -m init",
+    "git -C main worktree add -q ../wt -b feat/x"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "docker compose down -v"
+    },
+    "cwd": "{{PROJ}}/wt"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This deletes container volumes and the data in them (`docker compose down -v`), and nothing here undoes it: check which volumes; `docker volume ls` shows them, and `docker compose down` without `-v` keeps the data. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

@@ -1,5 +1,104 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### Behavior
+
+- `agent-team-lead-workflow`: agents now run the full CI on their branch. A code agent works in a worktree made from
+  the lead's branch, finishes with `ak-branch-ci` until its run is green (no round cap; a stuck technical question goes
+  to the project's answer skill when one is installed, else the `answer` agent; `blocked` only when nothing new can be
+  pushed or a run cannot start; the full check set locally when the project has no manual CI trigger) and reports its local branch and sha. Locally an agent runs only fast checks and the test file it wrote or changed,
+  never a whole test suite; after a red run, only the failing tests. One wait per CI run polls every 15 s, never
+  `gh run watch`'s 3 s default, since every agent shares the forge's API limit; a forge error is not a CI result. The lead folds each green
+  branch with `ak-fold`, stops that agent at once and opens the PR (not a draft) when all are folded; the PR's CI is
+  the final full run, fixed until green. Gone: the 3-fix-round cap, the full check set once right before the PR, and
+  an agent merging the others' branches into its own. The `verifier` takes gates from each folded branch's green run
+  (`CI:` in its brief) and runs only the tasks' `VALIDATE:` commands then; the `developer` role finishes with
+  `ak-branch-ci` and may spawn the answer agent.
+- Every fix loop in ak-team runs until green or valid, with no round cap: a member's output (lead workflow, `/tech.audit`
+  and `/spec.tech` validation, citation fixes, `/team.decide` replies, Codex seats), verify, review and CI; a fresh seat
+  at its turn limit is resumed until it delivers. The one stop is `blocked` when no progress is possible (nothing new to
+  try, a run cannot start, a missing tool, a decision only the user can take). Gone: "max 1 fix round", "max 1 retry",
+  "resume it once", the 3-fix-round and churn stops.
+- `/team.decide` and `/tech.audit` are model-invocable: the agent runs one when you ask in plain words; each description opens with "Use when the user asks…", so neither fires on its own. The deprecated `/tech.investigate` stays user-only.
+- The team resolver reads `teams.useOrca` (and `teams.<workflow>.useOrca`); `useOrca` cannot name a team. Its output field is `useOrca`.
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level; outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+- `agent-team-lead-workflow`: one job, one agent named after it, independent jobs started at once, never queued
+  behind a busy agent, each with its own branch and draft PR unless the user asked for one PR; the plan's risk,
+  security and design decisions are asked in one batch before the build, and a later finding on a decision already
+  taken is applied, not asked again; live checks run the shortest scenario that proves the point, with the time said
+  first; the lead answers agents' questions itself and passes the user only results and decisions. "Decompose only
+  when the work cannot fit in one context" and "name an agent only when the lead will message it again" are gone.
+- `agent-team-lead-workflow`: the agent with the context does the whole job, the lines its change needs in shared
+  files (docs, CHANGELOGs, registries) included, and hands no notes or findings to another agent unless the user asked
+  for a report only; shared files are edited in parallel and conflicts settled at the merge; when several branches land
+  as one PR, one of their agents merges the others into its own and opens it (the lead only when none is left).
+
+### Fixed
+
+- `src/lib.ts` synced: a new `items()` export (jq's `.[]?`).
+
+### Added
+
+- `ak-check-citations --relocate`: re-checks findings written earlier against the code now. A finding whose Evidence
+  is no longer on its cited lines is searched in the tracked files: found at one line, it prints `moved` and rewrites
+  the finding's Location to that `path:line` (renamed files included); found nowhere, `gone`; at several lines,
+  `ambiguous`. When a given file names `Investigated at: <sha>`, every cited path changed since that commit prints
+  `changed since <sha>: <path>`. Exit 1 when anything is gone or ambiguous.
+- `agents/answer.md`, the answer agent (`subagent_type: "ak-team:answer"`; tools Read, Grep, Glob; `omitClaudeMd: true`;
+  `maxTurns: 30`): an agent stuck on one technical question the code or docs settle asks it once and goes on. It
+  replies with one plain answer and the `file:line` it rests on, adds no other case, caveat, advice or follow-up
+  question, and says `Cannot answer: <what is missing>` instead of guessing. The caller passes the model at the spawn
+  (`runtimes/claude.md`, Answer agent). Eval case `answer-one-fact`.
+
+### Changed
+
+- `agent-team-lead-workflow`: agents write no CHANGELOG line (each report carries its lines and the lead writes them
+  all once, after the last fold, before the PR); every brief says never to pipe `ak-branch-ci` and settles the
+  decisions several agents share before the dispatch, and one that comes up mid-run goes to every agent at once; on
+  `ak-branch-ci`'s exit 6 (superseded) an agent runs it again only with a newer commit, else reads the newer run's
+  result.
+- Role files, `architect-feature.md`, `runtimes/claude.md` and the investigation workflow's prompt no longer tell an
+  agent to read `.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution: they reach it through the
+  root `CLAUDE.md`'s imports, and it reads one only when it is not in its context (a seat without `CLAUDE.md`, a Codex
+  worker, a `CLAUDE.md` that does not import it). Fresh, advisor and Codex seats still read them; Codex now also reads
+  the project's constitution.
+- `agent-team-lead-workflow`: in shared files (SPEC, READMEs, CHANGELOGs, the Reference source, tests/README) an agent
+  adds or changes only its own rows, never another agent's; the lead folds first the delivered branch that touches the
+  most shared files, a fold conflict goes back to that agent (merge the lead's branch, green again), and nothing that
+  conflicts with it is folded before it returns.
+- `src/lib.ts` synced: the kit knows the config key `git.ciApp` (ak-git `ak-forge`'s GitHub App for CI calls).
+- `src/lib.ts` synced: the kit knows the config keys `git.ciWorkflow` (default `ci.yml`) and `git.ciHostedOverflow`,
+  read by ak-git's `ak-branch-ci`. Nothing changes in this plugin.
+- `src/lib.ts` synced: the Windows-only paths are gone (drive-letter `fsPath()`, the PATHEXT lookup, `cmdShim()`, the
+  Git Bash search, `AK_PROC_SOURCE=win`); `gitBash()` is now `bashBin()` (`AK_BASH`, else `bash`). No change on Linux or
+  macOS.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.unattendedMerge` switch.
+- agent-team-lead-workflow: the slow-rounds example names macOS hosted runners only.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.weakenedTests` switch and the `qualityGates.testFiles` key.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- `src/lib.ts` synced: `runHooks()` skips the checks marked `gate` while the kit config sets `"godMode": true`.
+- `ak-resolve-team --print-config-keys` lists `godMode`.
+- `src/lib.ts` synced: `pathChecklists()`.
+
+### Deprecated
+
+- `iUseOrca` (top level and per team): use `teams.useOrca`; still read, with a warning, until the next release.
+
+### Removed
+
+- `skills.providers`: it never had an effect.
+- The deprecated `tech.investigate` stub: type `/spec.tech`.
+- `ak-resolve-team` no longer reads the retired keys `teams.baux-specify`, `teams.align`, `teams.tech-investigate` and
+  `teams.tech-investigate-feature`; each still warns with its new name. Rename the key to keep its settings.
+- `ak-resolve-team` no longer reads role or instruction files from `.claude/teams/` (`.claude/teams/<old-id>/`
+  included): move them to `.agent-kit/teams/` (same layout). A file left in `.claude/teams/roles/` or
+  `.claude/teams/<workflow>/` warns with its new place.
+- `ak-audit-dir` no longer reads earlier fix queues under the old `docs/audit/` and drops its `legacy` output field:
+  move old audits with `mkdir -p docs/tech-audit && mv docs/audit/*/ docs/tech-audit/ && rmdir docs/audit`.
+
 ## 0.2.0 (2026-12-02)
 
 ### Behavior

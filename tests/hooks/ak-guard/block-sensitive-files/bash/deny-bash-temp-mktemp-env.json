@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "T=$(mktemp -d) && echo K=1 > \"$T/.env\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "Blocked write to sensitive file: ",
+  "sweep": true
+}

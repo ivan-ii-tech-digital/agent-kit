@@ -11,6 +11,7 @@ const decide = (d: "ask" | "deny", r: string) =>
   void process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: d, permissionDecisionReason: r } })}\n`);
 export const ask = (r: string) => decide("ask", r);
 export const deny = (r: string) => decide("deny", r);
+export const block = (r: string) => void process.stdout.write(`${JSON.stringify({ decision: "block", reason: r })}\n`);
 
 const isObj = (v: unknown): v is Payload => typeof v === "object" && v !== null && !Array.isArray(v);
 const merge = (a: unknown, b: unknown): unknown =>

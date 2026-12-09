@@ -5,12 +5,17 @@ on:
     branches: [main, develop]
   push:
     branches: [main, develop]
-  workflow_dispatch: # Actions tab -> CI -> Run workflow: the gates, plus macOS and Windows when asked
+  workflow_dispatch: # Actions tab -> CI -> Run workflow: the gates, plus macOS when asked
     inputs:
       platforms:
-        description: Also run the macOS and Windows jobs (GitHub-hosted, paid minutes on a private repo)
+        description: Also run the macOS job (GitHub-hosted, paid minutes on a private repo)
         type: boolean
         default: false
+      runner:
+        description: Where the gates job runs (ubuntu-latest takes GitHub-hosted minutes when the org's runners are busy)
+        type: choice
+        options: [self-hosted, ubuntu-latest]
+        default: self-hosted
 
 permissions:
   contents: read
@@ -21,9 +26,12 @@ concurrency: # a new push cancels the older run of the same ref
 
 jobs:
   gates:
+    # Not on a push to develop: that push is a squash merge of a PR whose own run passed these gates
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/develop' }}
     # The repo variable CI_RUNS_ON (a JSON label list) picks the org's self-hosted runners; it is set only in the
-    # private repo, so the public export, which has none, runs on GitHub's ubuntu-latest.
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest' }}
+    # private repo, so the public export, which has none, runs on GitHub's ubuntu-latest. A manual run with runner
+    # ubuntu-latest takes GitHub's hosted runner instead (PR and push events have no inputs).
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner == 'ubuntu-latest') && 'ubuntu-latest' || (vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest') }}
     timeout-minutes: 30 # a hung gate frees the shared runner instead of holding it for GitHub's 6-hour default
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -51,66 +59,46 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: 'git diff --name-only "origin/$BASE...HEAD" -- scripts/ .github/workflows/ tests/selftest/ scripts/vet-allowlist.txt | sed "s/%/%25/g; s/:/%3A/g; s/,/%2C/g; s/^/::notice file=/; s/\$/::gate file changed/" || true'
-      # promotion check, no version bump: versions are set when publishing to the public II-Tech-Ivan-Ivanov/agent-kit,
+      # promotion check, no version bump: versions are set when publishing to the public ivan-ii-tech-digital/agent-kit,
       # whose own PRs are ported upstream
       - name: PRs into main come from develop
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && github.repository != 'II-Tech-Ivan-Ivanov/agent-kit' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'main' && github.repository != 'ivan-ii-tech-digital/agent-kit' }}
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: '[ "$HEAD_REF" = develop ] || { echo "FAIL a PR into main must come from develop, not $HEAD_REF"; exit 1; }'
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: node scripts/check-constitution-version.ts "origin/${{ github.base_ref }}" HEAD
+
+  # A push to develop (a squash merge) runs only this: the squash message GitHub wrote at merge is new, the code is not
+  attribution:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
       - name: The pushed commits carry no attribution line (the squash message GitHub wrote at merge included)
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
         env:
           BEFORE: ${{ github.event.before }}
         run: node scripts/check-commit-attribution.ts "$BEFORE" HEAD
 
-  # macOS (Apple's bash 3.2) and Windows (Git Bash) run the same gates as Linux, the TypeScript
-  # hooks' ts-typecheck, ts-unit and hook-tests (node run natively) among them
+  # macOS (Apple's bash 3.2) runs the same gates as Linux, the TypeScript hooks' ts-typecheck, ts-unit and
+  # hook-tests (node run natively) among them. A publish that changes a public plugin's src/ needs its green run.
   platforms:
-    # Off by default: only a manual run with "platforms" ticked starts it. Contributors on macOS or Windows run
+    # Off by default: only a manual run with "platforms" ticked starts it. Contributors on macOS run
     # node scripts/ci-local.ts on their own machine (CONTRIBUTING.md); CI proves Linux on every PR.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms }}
-    name: platforms (${{ matrix.os }}${{ matrix.part && format(' {0}', matrix.part) || '' }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # Windows runs every gate too, split in entries that together cover them all, each under the 30 minutes:
-        # one fork costs far more under Git Bash, and the hook fixtures start several processes each. hook-tests
-        # runs in four shares of the fixtures (AK_HOOK_SHARD; share 1 adds coverage, red-on-base and the self-test).
-        include:
-          - os: macos-latest
-          - os: windows-latest
-            part: gates
-            skip: hook-tests hook-mutate gate-selftests doctor check-all spec-bins work-state pr-wait forge forge-gitlab # in the entries below
-          - os: windows-latest
-            part: suites
-            gates: gate-selftests doctor check-all spec-bins work-state pr-wait forge forge-gitlab
-          - os: windows-latest
-            part: hook-mutate
-            gates: hook-mutate
-          - os: windows-latest
-            part: hook-tests 1/4
-            gates: hook-tests
-            shard: 1/4
-          - os: windows-latest
-            part: hook-tests 2/4
-            gates: hook-tests
-            shard: 2/4
-          - os: windows-latest
-            part: hook-tests 3/4
-            gates: hook-tests
-            shard: 3/4
-          - os: windows-latest
-            part: hook-tests 4/4
-            gates: hook-tests
-            shard: 4/4
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    name: platforms (macos-latest) # publish.ts looks for this exact job name
+    runs-on: macos-latest
+    timeout-minutes: 90 # the hosted 3-core macOS runner needs more than 30 (hook-tests fixtures alone: ~23 min on Linux)
     defaults:
       run:
-        shell: bash # Git Bash on Windows
+        shell: bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -121,19 +109,9 @@ jobs:
           node-version: 24
       - run: npm ci # typescript + @types/node for the ts-typecheck gate
       - name: macOS tools (Apple's /bin/bash 3.2 stays; gitleaks and rg come pinned from node scripts/tools.ts)
-        if: runner.os == 'macOS'
         run: |
           brew install jq
           python3 -m pip install --quiet --break-system-packages pyyaml # graders, landscape
-      - name: Windows tools (gitleaks and rg come pinned from node scripts/tools.ts)
-        if: runner.os == 'Windows'
-        run: |
-          # the runner's Python has python.exe only; the kit runs python3 (a Store install provides it)
-          if ! python3 -c 1 2>/dev/null; then
-            mkdir -p "$HOME/shim" && printf '#!/bin/sh\nexec python "$@"\n' >"$HOME/shim/python3" && chmod +x "$HOME/shim/python3"
-            cygpath -w "$HOME/shim" >>"$GITHUB_PATH"
-          fi
-          python -m pip install --quiet pyyaml # graders, landscape
       - name: Install Claude Code (latest)
         run: npm install -g @anthropic-ai/claude-code@latest && claude --version
       - name: Tools in use
@@ -154,7 +132,4 @@ jobs:
       - name: Gates, on every CPU (a CI runner has no user to leave half for)
         env:
           AK_VERBOSE: '1'
-          AK_SKIP_GATES: ${{ matrix.skip }}
-          AK_HOOK_SHARD: ${{ matrix.shard }}
-          GATES: ${{ matrix.gates }}
-        run: AK_PARALLEL_JOBS="${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)}" node scripts/ci-local.ts $GATES
+        run: AK_PARALLEL_JOBS="$(getconf _NPROCESSORS_ONLN)" node scripts/ci-local.ts

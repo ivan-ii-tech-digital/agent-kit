@@ -1,0 +1,23 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "Old names are read under the new ones: protectedBranches without develop loses it",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '%s\\n' '{\"git\":{\"branches\":{\"protected\":[\"main\",\"develop\"]}},\"qualityGates\":{\"skipChecksWhenOnly\":[\"*.md\"]},\"guardrails\":{\"devServers\":{\"ports\":[3000],\"ignoredListeners\":[\"storybook\"]}},\"release\":{\"requirePassingChecks\":true}}' > {{PROJ}}/.agent-kit/config.json"
+  ],
+  "localConfig": {
+    "hooks": {
+      "protectedConfigs": "strict"
+    }
+  },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.agent-kit/config.json",
+      "content": "{\"git\": {}, \"qualityGates\": {\"skipChecksWhenOnly\": [\"*.md\"]}, \"guardrails\": {\"devServers\": {\"ports\": [3000], \"ignoredListeners\": [\"storybook\"]}}, \"release\": {\"requirePassingChecks\": true}, \"protectedBranches\": [\"main\"]}\n"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask"
+}

@@ -1,0 +1,23 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "A .agent-kit/ holding only product.md does not stop the walk",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/src/deep",
+    "mkdir -p {{PROJ}}/src/.agent-kit && : > {{PROJ}}/src/.agent-kit/product.md"
+  ],
+  "config": {
+    "hooks": {
+      "destructiveCommands": "off"
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git reset --hard"
+    },
+    "cwd": "{{PROJ}}/src/deep"
+  },
+  "expect": "pass"
+}

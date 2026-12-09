@@ -18,6 +18,6 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "deny",
-  "reasonContains": "(ak-guard: careful-destructive-commands; HOOK_DEV_SERVERS=off to disable)",
+  "reasonContains": "(ak-guard: dev servers; hooks.devServers: \"off\" to disable)",
   "sweep": true
 }

@@ -1,0 +1,1 @@
+warning: config.json: unknown top-level key "zz\u001b[1A"; ak-doctor lists it

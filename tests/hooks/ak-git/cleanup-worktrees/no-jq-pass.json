@@ -14,5 +14,5 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "pass",
-  "description": "Without jq the SessionStart upkeep exits 0 (fails open, constitution I), never a hook error at every session start"
+  "description": "Without jq the SessionStart upkeep exits 0 (fails open), never a hook error at every session start"
 }

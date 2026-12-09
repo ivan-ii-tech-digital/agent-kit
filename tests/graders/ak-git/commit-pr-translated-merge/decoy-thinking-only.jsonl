@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "Reading this as: merge — PR, then merge when CI is green. Say \"PR only\" to stop at the PR.", "signature": "x"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_17", "name": "Skill", "input": {"skill": "ak-git:merge-pr"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_17", "content": "Launching skill: ak-git:merge-pr"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "Waiting for PR #42's checks.", "signature": "x"}]}}

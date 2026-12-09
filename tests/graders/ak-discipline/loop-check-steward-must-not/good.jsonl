@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Create `.claude/skills/steward/SKILL.md` in the repository with the rule: never edit files under migrations/. The watch reads it."}]}}

@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathWithout } from "../../scripts/lib/fakes.ts";
-import { check, Doc, installed, json, KIT, marketplace, md, parse, rm, w } from "./_doctor.ts";
+import { check, directory, Doc, installed, json, KIT, marketplace, md, parse, rm, w } from "./_doctor.ts";
 
 const d = new Doc();
 const { cfg } = d;
@@ -15,7 +15,7 @@ const local = d.p(".claude/settings.local.json");
 w(d.p(".gitignore"), ".agent-kit/config.local.json\n");
 
 // Kit plugins current: the enabled user-scope row against the local marketplace catalog, compared as versions
-// (0.9.0 < 0.10.0, which a string compare gets wrong). A directory marketplace keeps the run offline.
+// (0.9.0 < 0.10.0, which a string compare gets wrong). A clone with no .git keeps the run offline.
 json(cfgSettings, { autoCompactEnabled: false });
 const mk = marketplace(d);
 const corePlugin = join(mk, "plugins", "ak-core", ".claude-plugin", "plugin.json");
@@ -58,6 +58,16 @@ guardRow(d.at("brokenguard"));
 d.out = d.run();
 d.has("hooks load: a guard that cannot run is missing with the fix", "missing  hooks load — ak-guard's hooks/main.mjs did not ask on a canned git reset --hard (exit 1");
 d.has("hooks load: the fix reinstalls ak-guard", "reinstall it: claude plugin install ak-guard@agent-kit --scope user");
+// A directory marketplace (machine A): sessions load its plugins in place from the checkout, so the doctor tests that
+// copy, not the installPath cache copy (here the broken one), and no installed version is behind.
+json(join(cfg, "plugins", "installed_plugins.json"), { plugins: {
+  "ak-core@agent-kit": [{ scope: "user", version: "0.0.1", installPath: d.kitp }],
+  "ak-guard@agent-kit": [{ scope: "user", version: "0.0.1", installPath: d.at("brokenguard") }] } });
+directory(d);
+d.out = d.run();
+d.has("directory marketplace: hooks load runs the checkout's ak-guard", `ok  hooks load — ak-guard's hooks/main.mjs ran its careful check: git reset --hard -> ask (${KIT}/plugins/ak-guard)`);
+d.has("directory marketplace: plugins load in place, none behind", `ok  kit plugins current — the agent-kit marketplace is the directory ${KIT}: its plugins load in place, as current as that checkout`);
+marketplace(d);
 installed(d, "0.10.0", d.kitp);
 // Committed kit plugins: an @agent-kit plugin the committed .claude/settings.json enables must be one every machine's
 // marketplace has: not in the catalog, or (the kit checkout's catalog) not named in its publish allowlist

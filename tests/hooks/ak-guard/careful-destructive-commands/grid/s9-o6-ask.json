@@ -1,0 +1,24 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "status x operation grid: state s9, operation o6",
+  "config": {
+    "hooks": {
+      "sensitiveFiles": "strict"
+    },
+    "guardrails": {
+      "destructiveCommands": [
+        "./scripts/reset-db.sh"
+      ]
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "./scripts/reset-db.sh"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] `./scripts/reset-db.sh` is in this project's guardrails.destructiveCommands. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

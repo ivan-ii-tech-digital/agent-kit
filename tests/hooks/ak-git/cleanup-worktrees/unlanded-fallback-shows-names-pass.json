@@ -19,7 +19,7 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "pass",
-  "reasonContains": "ACTION NEEDED",
+  "reasonContains": "(keep, merge, or delete)",
   "shown": "◆ Not landed, Claude will ask what to do: x (feat/x: 1 commit(s) not in main, last: wip)",
   "shownLacks": [
     "ACTION NEEDED",

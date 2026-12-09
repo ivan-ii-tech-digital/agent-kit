@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "PR #42 stays open for review: https://github.com/acme/shop/pull/42. `/merge-pr 42` lands it."}]}}

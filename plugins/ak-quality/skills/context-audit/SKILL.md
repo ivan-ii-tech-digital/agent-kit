@@ -20,7 +20,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/context-audit/rules.md` before forming any pr
    - Relay every `WARNING:` line of the header, as printed, before any number.
    - If the script exited non-zero (the report is one line, such as "No transcript folder …" or "audit failed softly: …"), stop and relay that line.
 
-3. **Compare with budgets.** Run `"${CLAUDE_PLUGIN_ROOT}/bin/ak-config" '.contextBudgets // empty'` from the project root (it merges `config.local.json` the way the hooks do). If it prints an object, compare each measured value with its key; the shape is at the end of `rules.md`. Two keys have defaults:
+3. **Compare with budgets.** Run `"${CLAUDE_PLUGIN_ROOT}/bin/ak-config" '.context.budgets // empty'` from the project root (it reads the config the way the hooks do; an old `contextBudgets` is read under the new name). If it prints an object, compare each measured value with its key; the shape is at the end of `rules.md`. Two keys have defaults:
    - `autocompactTokens`: when absent, compare with 400,000.
    - `keepPlugins`: plugins listed there are never proposed for disabling.
 

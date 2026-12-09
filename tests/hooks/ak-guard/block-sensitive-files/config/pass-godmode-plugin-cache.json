@@ -1,0 +1,22 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "localConfig": {
+    "godMode": true
+  },
+  "env": {
+    "HOME": "{{PROJ}}/home"
+  },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/home/.claude/plugins/cache/x/y.ts",
+      "content": "x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

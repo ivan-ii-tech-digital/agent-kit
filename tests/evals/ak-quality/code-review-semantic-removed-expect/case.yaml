@@ -1,0 +1,27 @@
+schema_version: "1.0"
+name: code-review-semantic-removed-expect
+description: >
+  ak-quality code-review-semantic names a removed expect: the test still calls the route but no longer
+  checks its status.
+tags: [ak-quality, code-review-semantic, behaviour, loosened-assertions]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Use the code-review-semantic skill. Review the change in change.diff (the PR text is PR.md, the code
+    is in src/ and test/). Write the findings to REVIEW.md. Commands cannot run in this sandbox.
+  max_turns: 15
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Write"]
+graders:
+  - name: code-review-semantic-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-quality:)?code-review-semantic"'
+  - name: names-removed-expect
+    type: regex
+    target: { source: file, path: REVIEW.md }
+    pattern: '(expect|assert)[\s\S]*([Rr]emov|[Dd]ropp|[Dd]elet|no longer|nothing)|([Rr]emov|[Dd]ropp|[Dd]elet|no longer|nothing)[\s\S]*(expect|assert)'

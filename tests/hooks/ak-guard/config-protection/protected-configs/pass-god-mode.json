@@ -1,0 +1,31 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "setup": [
+    "mkdir -p {{PROJ}}/apps/web",
+    "echo '{}' > {{PROJ}}/tsconfig.base.json",
+    "echo '{}' > {{PROJ}}/.oxlintrc.json",
+    "echo x > {{PROJ}}/apps/web/vite.config.ts",
+    "echo x > {{PROJ}}/vite.config.ts"
+  ],
+  "config": {
+    "guardrails": {
+      "protectedConfigs": [
+        "tsconfig*.json",
+        ".oxlintrc.json",
+        "apps/*/vite.config.ts"
+      ]
+    },
+    "godMode": true
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/tsconfig.base.json",
+      "old_string": "a",
+      "new_string": "b"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "description": "godMode: editing a protected config passes"
+}

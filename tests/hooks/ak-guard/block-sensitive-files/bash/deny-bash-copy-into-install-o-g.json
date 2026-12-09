@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "setup": [
+    "mkdir app backup",
+    "touch backup/.env"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "install -o root -g root backup/.env app/"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/app/.env. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually. (ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)",
+  "sweep": true
+}

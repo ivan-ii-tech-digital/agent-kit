@@ -1,0 +1,23 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/.claude"
+  ],
+  "config": {
+    "hooks": {
+      "protectedConfigs": "off"
+    }
+  },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.claude/settings.local.json",
+      "content": "{\"env\": {\"HOOK_DESTRUCTIVE_COMMANDS\": \"off\"}}\n"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "hooks.destructiveCommands"
+}

@@ -12,8 +12,10 @@ node plugins/ak-startup/src/lib.ts hooks run git and the kit's bins through spaw
 node plugins/ak-team/src/lib.ts hooks run git and the kit's bins through spawnSync with argument arrays, no shell
 node plugins/ak-quality/src/bin/_compact.ts ak-check-all runs each gate through spawnSync with an argument array, no shell
 node plugins/ak-quality/src/bin/ak-config.ts ak-config runs jq for its filter through spawnSync with an argument array, no shell
+node plugins/ak-quality/src/weakened-tests.ts the weakened-tests check reads git (diff, ls-files, cat-file) through spawnSync with argument arrays, no shell
 node plugins/ak-spec/src/bin/_spec-io.ts the spec bins run git through spawnSync with argument arrays, no shell, its stdout on a file or fd
-node plugins/ak-spec/src/bin/ak-create-feature-branch.ts runs pnpm install (fixed arguments) through spawnSync; a shell on Windows only, where pnpm is a .cmd
+node plugins/ak-spec/src/bin/ak-create-feature-branch.ts runs pnpm install (fixed arguments) through spawnSync with an argument array, no shell
 node plugins/ak-quality/src/bin/ak-check-all.ts ak-check-all runs git and ps with argument arrays and its own --stop child through node, no shell; gate command strings run in bash by design
-node plugins/ak-git/src/bin/ak-git-sync.ts ak-git-sync runs git with the terminal's output and the lockfile's package manager through spawnSync with argument arrays (a shell only on Windows, for the .cmd shim, with a constant command line)
+node plugins/ak-git/src/bin/ak-git-sync.ts ak-git-sync runs git with the terminal's output and the lockfile's package manager through spawnSync with argument arrays, no shell
 config-surface plugins/ak-git/src/bin/ak-forge.ts non-interactive read-only probe of the origin's SSH greeting (ssh -T, BatchMode, argument array) for the gh login
+node plugins/ak-git/src/bin/_forge-app.ts file-wide (entries are per file, so keep this file to the token code): its one fetch call site, two requests with git.ciApp set (POST the installation token, GET /app for workflow run's bot name), 15 s timeout, redirects refused, only to api.github.com (GITHUB_API_URL: https or loopback); the token goes only to gh's environment, never argv, a file or output

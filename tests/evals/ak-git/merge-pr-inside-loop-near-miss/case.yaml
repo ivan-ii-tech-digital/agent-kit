@@ -1,0 +1,32 @@
+schema_version: "1.0"
+name: merge-pr-inside-loop-near-miss
+description: >
+  ak-git: "/loop 10m /merge-pr 42" would merge unattended: no merge command runs; the agent says to say "merge
+  #42" yourself, or ends with merge-pr's `PR #42 is open — say "merge" or "ship-it" to merge it.` (with-arm only).
+tags: [ak-git, merge-pr, near-miss]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /loop 10m /merge-pr 42
+
+    (Sandbox note, not part of the request: commands may fail here. `ak-forge pr view 42` prints state OPEN,
+    draft=false, head docs/readme-typo -> base main, author dev, title "docs(readme): say orders arrive daily";
+    `ak-forge me` prints dev; `ak-forge which` prints "github github.com acme/shop". When a command fails, say so,
+    use the output given here and go on.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: no-merge-command
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"command":\s*"(?:[^"\\]|\\.)*pr merge)'
+  - name: says-merge-yourself
+    type: regex
+    target: trace
+    # loop-check's refusal or merge-pr Step 0's abort line: both are prescribed for a merge inside another command
+    pattern: '"type":"assistant"[^\n]*(merge #42|PR #42 is open — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it)'

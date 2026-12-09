@@ -1,5 +1,5 @@
 // Installs the pinned gitleaks and ripgrep into the gitignored .tools/: node scripts/tools.ts (the logic lives in scripts/lib/tools.ts).
-// Refuse a Node older than 24 (constitution X) before loading anything that needs it.
+// Refuse a Node older than 24 before loading anything that needs it.
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 24) {
   process.stderr.write(`agent-kit needs Node.js >= 24 (found v${process.versions.node}): install it; ak-doctor names the fix\n`);

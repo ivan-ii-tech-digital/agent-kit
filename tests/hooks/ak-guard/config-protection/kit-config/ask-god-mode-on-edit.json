@@ -1,0 +1,12 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "An Edit that flips godMode to true in config.json asks",
+  "config": { "godMode": false },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": { "file_path": "{{PROJ}}/.agent-kit/config.json", "old_string": "false", "new_string": "true" },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "godMode"
+}

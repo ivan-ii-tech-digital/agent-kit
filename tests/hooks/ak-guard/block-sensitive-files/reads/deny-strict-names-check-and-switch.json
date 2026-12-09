@@ -12,6 +12,6 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "deny",
-  "reasonContains": "(ak-guard: block-sensitive-files; HOOK_SENSITIVE_FILES_STRICT=off to disable)",
+  "reasonContains": "(ak-guard: block-sensitive-files, strict; hooks.sensitiveFiles: \"on\" to allow reads)",
   "sweep": true
 }

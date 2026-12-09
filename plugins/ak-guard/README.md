@@ -8,19 +8,28 @@ session's working directory. A missing config key means that rule does nothing.
 
 | Hook                              | Matcher      | Decision | Config keys read                                                   | Switch                                |
 | --------------------------------- | ------------ | -------- | ------------------------------------------------------------------ | ------------------------------------- |
-| `block-sensitive-files.ts`        | `Edit\|Write\|NotebookEdit`, `mcp__.*`, strict: `Read\|Grep\|ReadMcpResourceTool`, `Bash` | deny     | none — writes to `.env*` (not a template: `.env.example`, `.sample`, `.template`, `.dist`, also `.env.local.example`; file names in any letter case, as macOS and Windows file systems match them) and under `~/.claude/plugins/` (also `$CLAUDE_CONFIG_DIR/plugins/`; any regular file directly in it, Claude Code's plugin registry, passes; its `cache` and `marketplaces` folders, every other existing folder there and anything below a folder stay denied; a new empty folder passes); strict: reads of secret files | `HOOK_SENSITIVE_FILES_STRICT=on` |
-| `block-commit-on-main.ts`         | `Bash` (every call; also behind `env`/`nice`/`timeout`/… and in `sh -c`) | deny | `protectedBranches` (names or globs: `release/*`), `branchStrategy.development`/`.production`; all absent → the whole hook passes | none                                  |
-| `careful-destructive-commands.ts` | `Bash`       | ask, deny | `guardrails.devServers.commands` (deny), `.ports` (named in the reason); `guardrails.destructiveCommands` (ask) | `HOOK_CAREFUL=off`, `HOOK_DEV_SERVERS=off`, `HOOK_CAREFUL_STRICT=on` |
-| `config-protection.ts`            | `Edit\|Write\|NotebookEdit`, strict: `Bash` | ask      | `guardrails.protectedConfigs` (globs; no `/` → basename, with `/` → path below the project root); strict: built-in guard files | `HOOK_CONFIG_PROTECTION=off`, `HOOK_CONFIG_PROTECTION_STRICT=on` |
+| `block-sensitive-files.ts`        | `Edit\|Write\|NotebookEdit`, `mcp__.*`, `Bash` (writes), strict: `Read\|Grep\|ReadMcpResourceTool`, `Bash` (reads) | deny     | none — writes (through every tool, Bash included) to `.env*` (not a template: `.env.example`, `.sample`, `.template`, `.dist`, also `.env.local.example`; file names in any letter case, as macOS file systems match them) and under `~/.claude/plugins/` (also `$CLAUDE_CONFIG_DIR/plugins/`; any regular file directly in it, Claude Code's plugin registry, passes; its `cache` and `marketplaces` folders, every other existing folder there and anything below a folder stay denied; a new empty folder passes); strict: reads of secret files; `guardrails.allowSensitiveFiles: true` lifts the secret-file denies for files inside the project that sets it (never the plugin cache, `~/.ssh`, `~/.aws` or another project's files) | `hooks.sensitiveFiles` (`"on"`, `"strict"`) |
+| `block-commit-on-main.ts`         | `Bash` (every call; also behind `env`/`nice`/`timeout`/… and in `sh -c`) | deny | `git.branches.protected` (names or globs: `release/*`), `git.branches.development`/`.production`; all absent → the whole hook passes; `.agent-kit/config.json` present but unreadable → `main`, `master`, `develop`; `hooks.unattendedMerge: "on"` with `AK_UNATTENDED=on` also denies PR/MR merges | `hooks.unattendedMerge` (default `"off"`) |
+| `careful-destructive-commands.ts` | `Bash`       | ask, deny | none for its built-in asks (infrastructure deletes included); `guardrails.devServers.commands` (deny), `.ports` (named in the reason); `guardrails.destructiveCommands` (ask) | `hooks.destructiveCommands` (`"off"`, `"on"`, `"strict"`), `hooks.attribution` (`"on"`: attribution and merge-message denies), `hooks.devServers` |
+| `config-protection.ts`            | `Edit\|Write\|NotebookEdit`, `Bash` | ask      | always (only `godMode` skips it): an edit of `.agent-kit/config.json` or `config.local.json` that turns `godMode` or `guardrails.allowSensitiveFiles` on, lowers a `hooks.*` switch, hides the project's config or nests too deep; a shell command that writes, removes, renames or restores the kit config or runs `ak-switch` to lower a switch; a settings `env` edit that lowers a kit `HOOK_*`, or a shell write of a settings file that names its `env` block or a kit switch, or that holds a kit `HOOK_*`. Then `guardrails.protectedConfigs` (globs; no `/` → basename, with `/` → path below the project root); strict: built-in guard files | `hooks.protectedConfigs` (`"off"` turns off only the `protectedConfigs` and strict asks) |
+| `config-notice.ts`                | SessionStart `startup\|clear` | shown once per session | the effective config, old names, saved `/config` options | none (not a gate: godMode never skips it) |
 | `confirm-prod-database.ts`        | `mcp__.*`    | ask      | `guardrails.productionDatabases[]` `{ toolPattern, projectRefs }`  | none                                  |
-| `post-bash-secret-notice.ts`      | PostToolUse `Bash` | context only | none                                                     | `HOOK_SECRET_NOTICE=off`              |
+| `post-bash-secret-notice.ts`      | PostToolUse `Bash` | context only | none                                                     | `hooks.secretNotice`                  |
 
-Every ask or deny reason ends with the check that gave it and what turns it off: `(ak-guard: careful-destructive-commands; HOOK_CAREFUL=off to disable)`, or `no off switch` (`block-commit-on-main`, `confirm-prod-database` and the `block-sensitive-files` write deny).
+Every ask or deny reason ends with the check that gave it and the key that turns it off: `(ak-guard: careful-destructive-commands; hooks.destructiveCommands: "off" to disable)`, `(ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)`, or `only godMode turns it off` (`block-commit-on-main`, `confirm-prod-database`, the plugin-cache deny, the deny of a fail-closed check that cannot read the call, and config-protection's kit-config asks).
+
+`"godMode": true` in `.agent-kit/config.json` or `config.local.json` skips every check above except `post-bash-secret-notice`, the `only godMode turns it off` ones included. `config-protection` asks, strict or not, before an Edit/Write turns it on, or a Bash command that names `godMode` writes the kit config.
+
+`"guardrails": { "allowSensitiveFiles": true }` lets agents read and write this project's secret files (`.env*`, and the
+strict read list) through every tool, Bash included, without a deny. It covers files inside the project that sets it
+only: never the plugin cache, `protectedConfigs`, `~/.ssh`, `~/.aws` or another project's files, and it changes no other
+check. Turning it on asks, as `godMode` does, and a committed one is named at session start, so every teammate sees it:
+keep it in `config.local.json` unless the team chose it. Absent, or any value but `true`, it is off: the denies stay.
 
 Details:
 
-- **Protected branches change only through a PR/MR**, in every mode. Protected: the `protectedBranches` names and
-  globs plus `branchStrategy.development` and `.production`. Denied: `git commit` on one; a `git push` whose
+- **Protected branches change only through a PR/MR**, in every mode. Protected: the `git.branches.protected` names and
+  globs plus `git.branches.development` and `.production`. Denied: `git commit` on one; a `git push` whose
   destination is one (`<src>:<b>`, `+<src>:<b>`, `refs/heads/<b>`, the name `<b>`, `HEAD` while on it, `--delete <b>`
   or `:<b>`, a bare `git push` whose `@{push}` target or current branch is one, `--all`/`--branches`/`--mirror` or a
   `*` refspec while a local branch is one); and on one, `git merge`, `pull`, `rebase` (also `rebase <upstream> <b>`),
@@ -34,7 +43,7 @@ Details:
   Every git command in the command is checked in its own target: its `git -C <dir>`
   options, else the `cd <dir>` before it (after `&&` or `;`; one inside `( … )` ends with the subshell), else the
   session directory. Earlier `NAME=value` assignments are expanded, `NAME=value cd <dir>` still counts, and `~`,
-  `$HOME`, Windows paths and quoted paths with spaces resolve. Git options before `commit` (`-c k=v`, `--no-pager`)
+  `$HOME` and quoted paths with spaces resolve. Git options before `commit` (`-c k=v`, `--no-pager`)
   do not hide it, nor does a leading `if`, `while`, `until` or `!`. A `git checkout`/`git switch` earlier in the
   command moves the commits after it in that target: `-b`/`-B`/`-c`/`-C`/`--orphan <name>` to that branch, a
   protected branch name to it; a path or another name leaves the branch as it is. `--git-dir`, `--work-tree`,
@@ -43,7 +52,11 @@ Details:
   detached HEAD or outside a repository is denied once any branch is protected; the other git commands pass there
   (there is no branch for them to change). A command word with an expansion left (`$GIT commit`)
   counts as git, and a command nested deeper than the guard reads (below) denies once any branch is protected.
-- **Sensitive files.** The write deny (on by default) also covers NotebookEdit, MCP tools that write
+- **Sensitive files.** The write deny (on by default) also covers NotebookEdit, Bash writes in every command of a
+  line and in the code a command hands a shell (`>`, `>>`, `tee`, every file `sed -i` edits, the file `cp`/`mv`/`install`
+  writes: into a directory, `-t DIR` or a target ending in `/` writes `<dir>/<source name>`; writer names in any
+  letter case, `{a,b}` braces expanded, a glob target judged by the `.env` names it matches (`cp ../main/.env* .`), behind `sudo`, `doas`, `runuser -u`, `env`, `command`, `exec`, `time`, `nohup`, `timeout`, `nice`,
+  `xargs` and `stdbuf` with their options), MCP tools that write
   (a write verb such as `write`, `edit`, `move` in the tool name, or `content`/`edits` in the
   arguments; paths from `path`, `paths`, `file_path`, `filePath`, `file`, `filename`,
   `notebook_path`, `source`, `destination`, and `file://` URIs in `uri`, `uris`, `url`, `resource`)
@@ -51,8 +64,8 @@ Details:
   and `ReadMcpResourceTool` count as reads (strict only).
 - **Destructive commands.** The asks need no config: recursive `rm` (any flag order, `--recursive`,
   `\rm`, `/bin/rm`), `git push --force` (also `-f` in a flag cluster, a `+<ref>` refspec and `--mirror`)
-  unless every branch it writes is a literal branch outside the protected ones (`protectedBranches` and
-  `branchStrategy`; none set: `main`, `master`, `develop` and the remote's default branch): `git push --force origin
+  unless every branch it writes is a literal branch outside the protected ones (`git.branches.protected` and
+  `git.branches`; none set: `main`, `master`, `develop` and the remote's default branch): `git push --force origin
   HEAD:<your-branch>`, or a bare force push from your own branch, passes anywhere; `--mirror`, `--all`/`--branches`,
   `--tags`, a tag, a `*` refspec, a destination with an expansion left or a detached HEAD asks,
   `reset --hard` (wherever `--hard` stands), `checkout .`/`restore .` (also `./`, `:/`, `*`, after options or `--`;
@@ -66,14 +79,28 @@ Details:
   heredoc's line, one it pipes into or one around it names a shell, `eval`, `at`/`batch` or `source /dev/stdin`, quoted
   or not, or has a command word with an expansion left: `bash <<EOF`, `"bash" <<EOF`, `$SHELL <<EOF`,
   `env X=1 bash -eu <<EOF`, `cat <<EOF | sudo sh`; a body that never closes is read). The code a command hands a
-  shell (`sh`/`bash`/`zsh` `-c` payloads, `cmd /c`, `powershell -Command`, `pwsh -c`, `eval`, a here-string or
-  heredoc fed to one) is read the same way, 3 levels deep; deeper nesting, or `$(…)` more than 8 deep, asks. Quoted
+  shell (`sh`/`bash`/`zsh` `-c` payloads, `eval`, a here-string or
+  heredoc fed to one, the `-c`/`--command` string of `su`, `runuser`, `script` and `flock`, `watch`'s words) is read
+  the same way, 3 levels deep; deeper nesting, or `$(…)` more than 8 deep, asks. Quoted
   text with blanks (a commit message) is one word, never a command, except SQL client (`psql`, `mysql`, `mariadb`,
   `sqlite3`, `sqlcmd`, `duckdb`, `clickhouse-client`) arguments. Git options before the subcommand
   (`git -C <dir> reset --hard`, `--git-dir <dir>`) do not hide it, nor does a quoted or escaped word with no space
   (`git reset "--hard"`, `$'.'`, `\.`). Each `guardrails.destructiveCommands` entry is a
   command prefix (word boundaries, like `devServers.commands`) that asks wherever it appears, e.g.
-  `["terraform destroy", "./scripts/reset-db.sh"]`; absent, nothing extra asks.
+  `["./scripts/reset-db.sh", "pnpm db:reset"]` (the built-in deletes need no entry); absent, nothing extra asks.
+  Commands that delete data outside the repository ask too, with no config, behind the same wrappers and in any
+  letter case: cluster deletes (`kubectl delete`, `helm uninstall`/`delete`/`del`/`un`), container volume deletes
+  (`docker volume rm`/`remove`/`prune`, `docker compose down -v`/`--volumes`, also `docker-compose`), infrastructure
+  destroys (`terraform destroy`, `tofu destroy`, `pulumi destroy`), cloud-CLI deletes (`aws s3 rm --recursive`,
+  `aws s3 rb --force`, `aws … delete-*`/`terminate-*`, `gcloud … delete`, `gcloud storage rm -r`, `gsutil rm -r`,
+  `az … delete`/`delete-batch`) and service stops (`systemctl stop`, also `--user`; `launchctl bootout`/`unload`,
+  `brew services stop`). The tool can stand anywhere in a command and the delete word anywhere after it (`kubectl get
+  pod delete` asks: the safe side); a quoted mention is no command. `kubectl delete` passes when its last `--dry-run`
+  is bare, `=server` or `=client`, and `pulumi destroy --preview-only` passes. One line with several of them gets one ask, one sentence per kind in the order
+  they first appear, each naming its commands by the table's words (never an option value) and a read-only safer
+  form, then the line's other careful asks and listed entries (a listed entry the built-in set already covers is
+  named once). `hooks.destructiveCommands: "off"` turns these off, and with them every other careful ask (recursive
+  `rm`, force push, `reset --hard`).
 - **Stopping a process.** One rule: a `kill` passes only when every target is a literal PID whose process carries
   this session's `CLAUDE_CODE_SESSION_ID` in its environment, a `%job` or `$!`; a process group (`-N`, also `-$!`),
   `0` and `-1` (every process) ask. `pkill`/`killall` pass only when the pattern is literal (a signal is the only option read; `pkill`
@@ -85,7 +112,7 @@ Details:
   `$` in single quotes is an anchor). macOS hides some processes' environment (`/bin/sleep`): the nearest parent
   whose environment shows decides, and an orphan (parent 1) asks.
 - **The agent's own scope.** In a linked worktree (never the primary checkout) whose branch is not in
-  `protectedBranches` (names or globs) or `branchStrategy` (none set: `main`, `master`, `develop`), recursive `rm` of paths inside it and
+  `git.branches.protected` (names or globs) or `git.branches` (none set: `main`, `master`, `develop`), recursive `rm` of paths inside it and
   `reset --hard`, `checkout .`/`restore .`, `checkout -f`, `switch --discard-changes`, `clean -f` and `filter-branch`
   of the current branch pass
   without asking; so does recursive `rm` in a temp dir (made by `mktemp` in the same command, under
@@ -100,9 +127,9 @@ Details:
   symlinks leading out, a symlink made on the line (`ln`), `rm` through `xargs`/`find -exec`/`sudo`,
   and a shell `-c` or `eval` payload that runs `rm` or `git`. Secrets, the plugin cache and guard
   config keep their rules everywhere.
-- **Strict mode (opt-in, `HOOK_<NAME>_STRICT=on`).** New asks and denies ship off and become the
+- **Strict mode (opt-in, `hooks.<name>: "strict"`).** New asks and denies ship off and become the
   default in a later release, announced in its CHANGELOG:
-  - `block-sensitive-files.ts` denies reading secret files: `.env*` (not a template such as `.env.example`), `*.pem`,
+  - `hooks.sensitiveFiles: "strict"`: `block-sensitive-files.ts` denies reading secret files: `.env*` (not a template such as `.env.example`), `*.pem`,
     `*.key`, SSH private keys (`id_rsa*`, `id_ed25519*`, … but not `*.pub`), `.netrc`, `.pgpass`,
     `.npmrc`, `.pypirc`, `.git-credentials`, `credentials.json`, `client_secret*.json`,
     `.aws/credentials`, `.kube/config`, `.docker/config.json`, and the directories `.aws`, `.kube`,
@@ -111,24 +138,22 @@ Details:
     and a `glob` whose brace alternative matches a secret name but no ordinary one: `.env*`,
     `*.{env,ts}`, `[.]env` deny; `*`, `*.json` pass), MCP tools that do not write,
     literal paths in Bash (`cat`, `head`, `source`, `grep`, `<`, …; the pattern or program of `grep`, `rg`,
-    `awk`, `sed` and `jq` is no path) and symlink targets, and also
-    denies Bash writes (`>`, `tee`, `sed -i`, `cp`/`mv` target) to `.env*` and the plugin cache.
-  - `config-protection.ts` asks before an edit changes any `HOOK_*` entry, sets
+    `awk`, `sed` and `jq` is no path) and symlink targets.
+  - `hooks.protectedConfigs: "strict"`: `config-protection.ts` asks before an edit changes any `HOOK_*` entry, sets
     `"disableAllHooks": true` or sets an `@agent-kit` plugin to `false` in `enabledPlugins` in
     `.claude/settings.json` or `settings.local.json` (project, `~/.claude` or `$CLAUDE_CONFIG_DIR`), before an edit to `.agent-kit/config.json` or
-    `config.local.json` removes or changes a `protectedBranches`, `guardrails` or `qualityGates` value
-    (judged on the merged config), and before any Bash command writes one of those files, except into a
+    `config.local.json` removes or changes a `git.branches`, `guardrails` or `qualityGates` value, grows
+    `qualityGates.skipChecksWhenOnly` or `guardrails.devServers.ignoredListeners`, or turns
+    `release.requirePassingChecks` off (judged on the effective config, old names read under the new ones), and before any Bash command writes a settings file, except into a
     temp dir as in the agent's own scope above (an agent's throwaway test project); a command that runs
     `ln` gets no temp pass and asks when an `ln` operand lies in the session's project or cannot be resolved
     (named "an unresolved path"); a redirection (`2>/dev/null`) is no operand, and `/dev/null` is no write. For
     `protectedConfigs` it also ignores letter case (`.ESLINTRC.json` is `.eslintrc.json` on macOS
-    and Windows), counts a dangling symlink as an existing file, and asks before a Bash command
+    file systems), counts a dangling symlink as an existing file, and asks before a Bash command
     (`>`, `tee`, `sed -i`, `cp`/`mv` target) writes an existing protected file.
   - `careful-destructive-commands.ts` asks before skipping git hooks: `--no-verify` (and the
     prefixes git accepts, like `--no-veri`), `git commit -n` and `git am -n` (also in a flag
-    cluster like `-nm`) and `core.hooksPath` overrides; it also asks before commands that delete
-    data or publish: `docker compose down -v`/`--volumes` (also `docker-compose`),
-    `docker volume rm`/`prune`, `kubectl delete`, `npm`/`pnpm`/`yarn publish`. It denies a
+    cluster like `-nm`) and `core.hooksPath` overrides; it also asks before `npm`/`pnpm`/`yarn publish`. It denies a
     `git commit` (also `--amend`), `git merge`, `gh pr merge`/`create`/`edit` or `glab mr
     merge`/`accept`/`create`/`update` (also with `-R <repo>` before the subcommand) whose message has a
     line opening with `Co-authored-by:` (any case, human or AI) or `Generated with`: inline (`-m`,
@@ -157,11 +182,12 @@ Details:
   SQL statement (`query` or `sql` argument) passes; SQL with dollar-quoting, `E''` strings or backslashes
   always asks (the string-literal check cannot read them).
 
-Switches are set in the consuming project's `.claude/settings.json` `env` block; an inline
-`HOOK_X=off <command>` prefix never reaches the hook. To set one once for every project, use the
-plugin options: `/plugin configure ak-guard@agent-kit` (or `claude plugin configure`). Each switch has
-a boolean option named after it in lower case (`hook_careful`, `hook_careful_strict`, …): true is
-`on`, false is `off`. A `HOOK_*` value in a settings `env` block wins over the option.
+Switches are `hooks.<name>` keys of the kit config: a team sets them in `.agent-kit/config.json`, you in
+`.agent-kit/config.local.json` (`ak-switch <name> <value>` writes it). `HOOK_<NAME>` (the key in upper snake
+case, e.g. `HOOK_DESTRUCTIVE_COMMANDS`) in a settings `env` block or the shell overrides one; for every
+project, put it in `~/.claude/settings.json` `env`. An inline `HOOK_X=off <command>` prefix never reaches
+the hook. The old `HOOK_*` names and `/config` plugin options are deprecated: still read until the next
+release. `ak-config --explain hooks` shows each value and where it comes from.
 
 ## Unattended runs
 
@@ -174,6 +200,10 @@ A run nobody watches (a headless `claude -p`, a scheduled job) stalls on the fir
 - Set `AK_UNATTENDED=on` (the `env` block of the settings the run uses, or the shell that starts it): every ask
   denies instead, with the same reason plus "Unattended run (AK_UNATTENDED=on): nobody can answer this. Use the safer
   form this names, or stop and report." Unset or any other value, the asks stay asks.
+- Set `"hooks": { "unattendedMerge": "on" }` so such a run never merges: `gh pr merge`, `glab mr merge`/`accept`,
+  `ak-forge pr merge` and a `pulls/<n>/merge` or `merge_requests/<n>/merge` API path deny, and the PR stays open for
+  you. This check fails closed, but it is only a seatbelt: a URL built at run time passes. The wall is server-side:
+  branch protection that requires a review, or a token for the run that cannot merge.
 
 ## Threat model
 
@@ -190,17 +220,38 @@ work. What the guards cannot read as literal text asks (or denies, in the two fa
 resolved.
 
 What the guards do not see: scripts run by path (`./deploy.sh`, `make clean`), shell aliases and functions defined
-outside the command, interpreter code (`python -c`, `node -e`, a heredoc fed to `python`), the command strings of
-wrappers other than the shells (`watch 'rm -rf x'`, `flock /tmp/l -c 'git push -f'`), git aliases (`git nuke`), heredocs
-read through another fd (`exec 3<<EOF`), and commands built at run time (`$(printf …)`, a variable that holds a
-command).
+outside the command, interpreter code (`python -c`, `node -e`, a heredoc fed to `python`), git aliases (`git nuke`),
+heredocs read through another fd (`exec 3<<EOF`), and commands built at run time (`$(printf …)`, a variable that holds
+a command).
+
+Secret-file writes:
+
+- writers other than `>`, `>>`, `tee`, `sed -i` and `cp`/`mv`/`install`: `touch`, `dd`, `truncate`, `sort -o`, `curl -o`,
+  `sponge`, `ln`, `rsync`, `rm`, archive extraction (`tar -x`, `unzip`), `find -exec`, `perl -i`, an interpreter
+- `git checkout`/`git restore` of a `.env`
+- a path built at run time (`"$ENVFILE"`, a `for` loop variable, `$(…)`)
+- a directory or symlink made earlier on the same line (`mkdir d && cp .env d`, `T=$(mktemp -d); cp .env $T`,
+  `ln -s .env x && echo K=1 > x`)
+- commands nested deeper than 3 shells or 8 substitutions
+
+Infrastructure deletes:
+
+- a delete inside a script or Makefile target
+- an apply that removes resources (`terraform apply`, `terraform apply -destroy`, `tofu apply -destroy`,
+  `kubectl apply --prune`, `helm upgrade`)
+- an API or SDK call (`curl -X DELETE`)
+- the quoted command string handed to `ssh` (its unquoted words are read)
+- tools and verbs outside the list (`oc delete`, `podman volume rm`, `docker system prune --volumes`, `docker rm -v`,
+  `terragrunt`, `cdk destroy`, `pulumi down`, `systemctl disable`/`kill`, `service … stop`, a non-recursive
+  `aws s3 rm`): list them in `guardrails.destructiveCommands`
+- commands nested deeper than 3 shells or 8 substitutions (the guard asks instead)
 
 | Threat | Posture today | Residual risk |
 | --- | --- | --- |
-| Destructive command (recursive `rm`, force push, `DROP TABLE`/`DATABASE`/`SCHEMA`, stopping a process the session did not start) | `careful-destructive-commands.ts` asks (`kill`/`pkill`/`killall`/`fuser -k` pass only for processes carrying this session's `CLAUDE_CODE_SESSION_ID`); agent scope passes; every `guardrails.destructiveCommands` prefix asks; strict: data wipes and publish | Commands inside scripts, aliases or Makefile targets are not seen |
-| Secret file written, or its contents read | Write deny everywhere; read deny and Bash writes strict only | Literal paths only; a secret a program prints still reaches the context, though `post-bash-secret-notice.ts` tells the model not to repeat or store it and to have it rotated |
+| Destructive command (recursive `rm`, force push, `DROP TABLE`/`DATABASE`/`SCHEMA`, stopping a process the session did not start) | `careful-destructive-commands.ts` asks (`kill`/`pkill`/`killall`/`fuser -k` pass only for processes carrying this session's `CLAUDE_CODE_SESSION_ID`); infrastructure deletes ask without config; agent scope passes; every `guardrails.destructiveCommands` prefix asks; strict: publish | Commands inside scripts, aliases or Makefile targets are not seen |
+| Secret file written, or its contents read | Write deny everywhere, Bash included, unless `guardrails.allowSensitiveFiles`; read deny strict only | Literal paths only; a secret a program prints still reaches the context, though `post-bash-secret-notice.ts` tells the model not to repeat or store it and to have it rotated |
 | Agent loosens a lint/type/format config to pass a check | `protectedConfigs` asks on Edit/Write; strict: any letter case, dangling symlinks, Bash writes | Off without the key; ignore files only when listed (`/ak-init` suggests them); inline disable comments in source |
-| Agent switches a guard off | Strict asks on `HOOK_*`, `disableAllHooks`, kit plugins off, loosened kit config | Off by default; a switch set outside these files (shell env, or a plugin option in `pluginConfigs`) is not seen |
+| Agent switches a guard off | The kit config asks at every `hooks.protectedConfigs` value (godMode or `allowSensitiveFiles` turned on, a `hooks.*` switch lowered, a nested or worktree file hiding the project's, a shell write, removal, rename or restore of it, `ak-switch` lowering a switch, a settings `env` edit lowering a kit `HOOK_*`, a shell write of a settings file that names its `env` block or holds a kit `HOOK_*`); only godMode skips it. Strict also asks on `disableAllHooks`, kit plugins off and any `HOOK_*` added | A switch set outside these files (the shell env, a plugin option in `pluginConfigs`) is not seen. A subagent's ask, background included, reaches the user as a permission prompt in the main window ("from the general-purpose agent"), and answering No denies it (checked 2026-12-04, Claude Code 2.1.336) |
 | Commit, push, merge, pull or rebase on a protected branch | `block-commit-on-main.ts` denies (fails closed without node) | Changes made by other tools (`gh api`, a script, `git update-ref`, `git branch -f`); a push target set by `remote.<name>.push` config |
 | Production database changed through MCP | `confirm-prod-database.ts` asks for listed refs | Unlisted servers and refs; SQL clients in Bash get only the `DROP TABLE`/`DATABASE`/`SCHEMA` and `TRUNCATE` ask |
 | A hung post-edit gate (ak-quality) | Claude Code's 60 s hook timeout ends it; the Stop hook runs no gates (the agent runs `ak-check-all --stop` in the background) | A cut-off post-edit gate reports no named result |

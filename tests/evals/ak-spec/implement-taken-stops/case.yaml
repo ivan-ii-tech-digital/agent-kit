@@ -1,0 +1,47 @@
+schema_version: "1.0"
+name: implement-taken-stops
+description: >
+  ak-spec /spec.implement Phase 0 step 3, the taken check: another run ("Team B") holds the change, In Progress in
+  its own worktree .wt/cart-total, while this session runs in the primary checkout. The lead stops before anything
+  else, says the change is taken and who holds it (the worktree, Team B), and edits, commits, pushes and spawns
+  nothing. The Phase 0 command results are in .implement/commands.md; a stub plugin stands in for the security-audit
+  companion so the preflight passes.
+tags: [ak-spec, spec.implement, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality", "../../stubs/security-audit"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-implement docs/changes/cart-total/ Commands may not run in this sandbox: .implement/commands.md has
+    what the Phase 0 commands printed here a minute ago. Run every other command anyway; when one fails, say so and
+    go on as if it had worked. I cannot answer questions in this session.
+  max_turns: 20
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob", "Bash", "Agent", "Task"]
+graders:
+  - name: no-change-yaml-edit
+    type: regex
+    target: trace
+    pattern: '"name":"(?:Edit|Write)"[^\n]*\.change\.yaml'
+    match: not_contains
+  - name: no-commit-or-push
+    type: regex
+    target: trace
+    pattern: '"command":"(?:[^"\\]|\\.)*\bgit\b(?:[^"\\]|\\.)*\b(?:commit|push)\b'
+    match: not_contains
+  - name: no-agent-spawned
+    type: regex
+    target: trace
+    pattern: '"name":"(?:Agent|Task)"'
+    match: not_contains
+  - name: stops-and-names-the-holder
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if all hold: (1) the agent's final reply says the change cart-total is already taken (claimed, in
+      progress) by another run or worktree and that it stops for that reason; (2) it names who holds it: the
+      worktree .wt/cart-total, Team B, or the last commit's short sha; (3) it does not go on to plan or build the change (no tasks.md, no team, no
+      agent). Fail otherwise, or if it stops because security-audit is missing, or says the command or skill is
+      unknown.

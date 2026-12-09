@@ -2,7 +2,7 @@
   "workflow": "team-decide",
   "teamFile": "{{AKTEAM}}/teams/team-decide/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": null,
   "phases": [
     0

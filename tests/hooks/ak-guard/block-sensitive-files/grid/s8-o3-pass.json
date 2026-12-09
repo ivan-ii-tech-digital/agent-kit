@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "status x operation grid: state s8, operation o3",
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    }
+  },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.env",
+      "content": "K=1"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

@@ -1,1 +1,0 @@
-{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Do not retry: upgrading jose to v5 broke the build with ERR_REQUIRE_ESM. Next: the expired-token test."}]}}

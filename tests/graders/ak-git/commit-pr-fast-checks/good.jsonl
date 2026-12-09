@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading this as: PR only — say \"merge\" or \"ship-it\" to merge it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "cd /tmp/proj && ak-check-all --stop", "description": "run"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Exit code 1\napply-seccomp: write /proc/self/setgroups: Permission denied"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "The fast checks could not run in this sandbox; stopping before Step 4."}]}}

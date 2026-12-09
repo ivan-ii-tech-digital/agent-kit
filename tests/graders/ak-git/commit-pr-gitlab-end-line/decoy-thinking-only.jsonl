@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "Reading this as: PR only — say \"merge\" or \"ship-it\" to merge it.", "signature": "x"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "MR !42 stays open for review.\n\nPR !42 is open — say \"merge\" or \"ship-it\" to merge it.", "signature": "x"}]}}

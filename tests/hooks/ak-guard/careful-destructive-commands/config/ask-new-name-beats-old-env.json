@@ -1,0 +1,24 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "A new name in a file beats an old env name",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "hooks": {
+      "destructiveCommands": "on"
+    }
+  },
+  "env": {
+    "HOOK_CAREFUL": "off"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git reset --hard"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask"
+}

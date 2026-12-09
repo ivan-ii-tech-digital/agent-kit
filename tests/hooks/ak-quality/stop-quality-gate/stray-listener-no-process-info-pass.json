@@ -1,0 +1,33 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "mkdir -p {{PROJ}}/.tmp",
+    "printf '.tmp/\\n.agent-kit/\\n' > {{PROJ}}/.gitignore",
+    "git -C {{PROJ}} add -A",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m init",
+    "setsid timeout 8 env CLAUDE_CODE_SESSION_ID=fixture bash -c 'cd {{PROJ}} && exec -a ak-fixture-stray python3 -m http.server 0 --bind 127.0.0.1' >/dev/null 2>&1 </dev/null &",
+    "for i in $(seq 50); do for p in $(lsof -w -nP -iTCP -sTCP:LISTEN -Fp 2>/dev/null | sed -n 's/^p//p'); do lsof -w -a -p \"$p\" -d cwd -Fn 2>/dev/null | grep -qx -- 'n{{PROJ}}' && exit 0; done; sleep 0.1; done"
+  ],
+  "config": {
+    "guardrails": {
+      "devServers": {
+        "ports": [
+          1
+        ]
+      }
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp",
+    "AK_PROC_SOURCE": "none"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "description": "No process info (AK_PROC_SOURCE=none, as on macOS without lsof): the stray-listener check is off"
+}

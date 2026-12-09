@@ -15,18 +15,18 @@ User scope only; enabling it in a project is in the kit's `docs/setup.md` §6.
 
 | Skill           | Invoked by                    | What it does                                                                                              |
 | --------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `startup.board` | user (`/startup.board`)       | The resolved board gives independent positions; the facilitator writes a decision doc with `Kill criteria:` and `Review on: <date> · open` under `docs/decisions/`; never acts |
-| `startup.validate` | user (`/startup.validate`) | One idea, one question at a time, each answer marked evidence or assumption; GO / NEEDS EVIDENCE / NO-GO in `docs/business/ideas/` |
-| `startup.research` | user (`/startup.research`) | `market`, `competitors`, `investors` or `vendors`: sub-questions first, every finding labelled and sourced; `docs/business/research/` |
-| `startup.record`   | user (`/startup.record`)   | One fact in one place in `docs/business/record/company.md`; `intake` files raw material; `customers` counts interview evidence |
-| `startup.numbers`  | user (`/startup.numbers`)  | Runway, unit economics, bottom-up market size, all from `ak-startup-numbers`; results back to `company.md` |
-| `startup.checkin`  | user (`/startup.checkin`)  | Decision, idea-test and launch reviews past due (`docs/decisions/`, `docs/business/ideas/`, `docs/business/launches/`, found by `ak-startup-reviews`), roadmap movement (`ak-roadmap status` when ak-spec is enabled, read only), the last assignment, one dated assignment |
-| `startup.doc`      | user (`/startup.doc`)      | `write` one document from a kit template (one-pager, problem brief, product strategy, value proposition, press-release test, monthly investor update) or `check` one: sections graded strong / adequate / thin / missing; `docs/business/docs/` |
-| `startup.brand`    | user (`/startup.brand`)    | Resumable positioning and voice interview; lines that would fit a rival unchanged are rejected; brandbook in `docs/business/brand/`, a `## Voice` link in `product.md` on your yes |
-| `startup.launch`   | user (`/startup.launch`)   | Launch plan: one success metric, at most 3 side-effect checks, one stop threshold, a retention check judged at + 90 days, claims checked against what shipped, two `Review on:` lines; copy drafts only on request, never sent; `docs/business/launches/` |
+| `startup.board` | user (`/startup.board`) or model       | The resolved board gives independent positions; the facilitator writes a decision doc with `Kill criteria:` and `Review on: <date> · open` under `docs/decisions/`; never acts |
+| `startup.validate` | user (`/startup.validate`) or model | One idea, one question at a time, each answer marked evidence or assumption; GO / NEEDS EVIDENCE / NO-GO in `docs/business/ideas/` |
+| `startup.research` | user (`/startup.research`) or model | `market`, `competitors`, `investors` or `vendors`: sub-questions first, every finding labelled and sourced; `docs/business/research/` |
+| `startup.record`   | user (`/startup.record`) or model   | One fact in one place in `docs/business/record/company.md`; `intake` files raw material; `customers` counts interview evidence |
+| `startup.numbers`  | user (`/startup.numbers`) or model  | Runway, unit economics, bottom-up market size, all from `ak-startup-numbers`; results back to `company.md` |
+| `startup.checkin`  | user (`/startup.checkin`) or model  | Decision, idea-test and launch reviews past due (`docs/decisions/`, `docs/business/ideas/`, `docs/business/launches/`, found by `ak-startup-reviews`), roadmap movement (`ak-roadmap status` when ak-spec is enabled, read only), the last assignment, one dated assignment |
+| `startup.doc`      | user (`/startup.doc`) or model      | `write` one document from a kit template (one-pager, problem brief, product strategy, value proposition, press-release test, monthly investor update) or `check` one: sections graded strong / adequate / thin / missing; `docs/business/docs/` |
+| `startup.brand`    | user (`/startup.brand`) or model    | Resumable positioning and voice interview; lines that would fit a rival unchanged are rejected; brandbook in `docs/business/brand/`, a `## Voice` link in `product.md` on your yes |
+| `startup.launch`   | user (`/startup.launch`) or model   | Launch plan: one success metric, at most 3 side-effect checks, one stop threshold, a retention check judged at + 90 days, claims checked against what shipped, two `Review on:` lines; copy drafts only on request, never sent; `docs/business/launches/` |
 
-All user-only (`disable-model-invocation: true`): no description loads into a session. The
-`startup.*` skills other than the board are interviews in the main session through `clarify-first`;
+The agent runs each one when you ask for it in plain words ("check my runway", "plan the launch"); every
+description starts with "Use when the user asks…", so none fires on its own. The `startup.*` skills other than the board are interviews in the main session through `clarify-first`;
 they spawn no agents and leave their files uncommitted.
 
 ## Business record
@@ -92,7 +92,7 @@ board in `.agent-kit/config.json` under `teams.board`, and seat overrides go in 
 | Key           | Read by                               | Absent means     |
 | ------------- | ------------------------------------- | ---------------- |
 | `teams.board` | `ak-resolve-team` (ak-team)           | Kit default team |
-| `iUseOrca`    | `ak-resolve-team` (ak-team)           | Codex seats rejected |
+| `teams.useOrca`    | `ak-resolve-team` (ak-team)           | Codex seats rejected |
 
 ## Switches
 

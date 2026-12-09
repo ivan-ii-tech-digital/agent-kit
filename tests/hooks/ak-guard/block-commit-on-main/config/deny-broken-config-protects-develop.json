@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "description": "A config.json that is not valid JSON keeps main, master and develop protected and names the file",
+  "setup": [
+    "git init -q -b develop {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '%s' '{\"git\":' > {{PROJ}}/.agent-kit/config.json"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": ".agent-kit/config.json is not valid JSON"
+}

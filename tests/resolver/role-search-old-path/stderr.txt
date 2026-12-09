@@ -1,1 +1,0 @@
-warning: .claude/teams/roles/designer.md is read from its old place for one more release; move it to .agent-kit/teams/roles/designer.md

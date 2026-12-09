@@ -16,7 +16,7 @@ const isLink = (p: string): boolean => { try { return lstatSync(p).isSymbolicLin
   s.exits("epic mode", 0);
   s.has("epic branch named after the epic", '"BRANCH":"feat/account"');
   s.has("epic change folder is the epic folder in the worktree", 'baux-account/docs/phases/phase1-mvp/account"');
-  s.holds("epic .change.yaml names the branch, entry status planning", () => hasLine(Y, "status: planning"));
+  s.holds("epic .change.yaml names the branch, entry status backlog", () => hasLine(Y, "status: backlog"));
   s.holds("epic .change.yaml branch line", () => hasLine(Y, "branch: feat/account"));
   s.run(resolver, `${P}/docs/phases/phase1-mvp/account`);
   s.has("epic path in the primary checkout resolves to its worktree", `"CHANGE_DIR":"${P}/.claude/worktrees/baux-account/docs/phases/phase1-mvp/account"`);

@@ -2,43 +2,13 @@
 // development branch, local config links, path globs and the tasks.md line readers.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { at, devFallback, git, unattendedGit } from "../lib.ts";
+import { akConfig, at, branches, git, unattendedGit } from "../lib.ts";
 
 unattendedGit(); // git runs unattended here (skills): fail instead of waiting on a credential prompt
 
-// kitConfig(root): config.json with config.local.json merged over it (objects deep-merge, arrays and scalars replace);
-// either file alone counts. undefined: no file or bad JSON.
-export function kitConfig(root: string): unknown {
-  let merged: unknown = {};
-  let any = false;
-  for (const f of [".agent-kit/config.json", ".agent-kit/config.local.json"]) {
-    const p = path.join(root, f);
-    let v: unknown;
-    try {
-      if (!fs.statSync(p).isFile()) continue;
-      v = JSON.parse(fs.readFileSync(p, "utf8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
-      return undefined;
-    }
-    any = true;
-    v = v ?? {};
-    if (!isObj(v) || !isObj(merged)) return undefined; // jq's * errors on a non-object
-    merged = deepMerge(merged, v);
-  }
-  return any ? merged : undefined;
-}
-const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-function deepMerge(a: unknown, b: unknown): unknown {
-  if (!isObj(a) || !isObj(b)) return b;
-  const o: Record<string, unknown> = { ...a };
-  for (const [k, v] of Object.entries(b)) o[k] = k in o ? deepMerge(o[k], v) : v;
-  return o;
-}
-
-// kitString(root, ...keys): kit_config <root> '.<keys> // empty | strings' — a string value, else "".
+// kitString(root, ...keys): a string value of the effective kit config, else "".
 export function kitString(root: string, ...keys: string[]): string {
-  const v = at(kitConfig(root), ...keys);
+  const v = at(akConfig(root), ...keys);
   return typeof v === "string" ? v : "";
 }
 
@@ -50,6 +20,12 @@ export function changeKey(dir: string, key: string): string {
   } catch {
     return "";
   }
+  return yamlKey(text, key);
+}
+
+// yamlKey(text, key): changeKey on the text of a .change.yaml (a copy read from a branch too); the kit reads one-line
+// keys only, no nested YAML.
+export function yamlKey(text: string, key: string): string {
   const re = new RegExp(`^${key}:[ \\t\\n\\v\\f\\r]*`);
   const line = text.split("\n").find((l) => re.test(l));
   if (line === undefined) return "";
@@ -60,21 +36,54 @@ export function changeKey(dir: string, key: string): string {
     .replace(/[ \t\v\f\r]*$/, "");
 }
 
+// progressSteps(lines): the `- <step> · <result> · <sha>` lines under ## Progress of a tasks.md (HTML comments
+// skipped), in order: [step, result, sha, line]; result is "" on a two-field line.
+export function progressSteps(lines: string[]): [string, string, string, string][] {
+  const steps: [string, string, string, string][] = [];
+  let p = false;
+  let c = false;
+  for (const l of lines) {
+    if (l.startsWith("## ")) {
+      p = l.startsWith("## Progress");
+      continue;
+    }
+    if (!p) continue;
+    if (l.includes("<!--")) c = true;
+    if (c) {
+      if (l.includes("-->")) c = false;
+      continue;
+    }
+    if (!l.startsWith("- ")) continue;
+    const f = l.slice(2).split(" · ");
+    const st = f[0].replace(/\s+$/, "");
+    if (st) steps.push([st, f.length > 2 ? f.slice(1, -1).join(" · ").trim() : "", f[f.length - 1].replace(/[`\s]/g, ""), l.replace(/[ \t]+$/, "")]);
+  }
+  return steps;
+}
+
+// Values the bins hand to skills that paste them into shell commands, checked at the source: a .change.yaml or a folder
+// name is repository content, and a valid git ref can still hold $(…), a backtick or a leading -.
+// safeName(v): an id or a repo-relative folder: letters, digits, . _ / -, a letter or digit first, no .. segment.
+export const safeName = (v: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v) && !v.split("/").includes("..");
+// safeBranch(v): safeName and `git check-ref-format --branch`; check=false skips the git call (its rules for this
+// alphabet are mirrored: no .., //, trailing / or ., segment led by ., .lock end, HEAD).
+export const safeBranch = (v: string, check = true): boolean =>
+  safeName(v) &&
+  !/\.\.|\/\/|\/$|\.$|(^|\/)\.|\.lock(\/|$)/.test(v) &&
+  v !== "HEAD" &&
+  (!check || git(["check-ref-format", "--branch", v]).status === 0);
+// safeSha(v): a commit id as written in .change.yaml (approved:, baseline:): 7 to 64 hex digits
+export const safeSha = (v: string): boolean => /^[0-9a-fA-F]{7,64}$/.test(v);
+
 // worktreesRoot(root): worktrees.root from the kit config (default .claude/worktrees), absolute.
 export function worktreesRoot(root: string): string {
   const v = kitString(root, "worktrees", "root") || ".claude/worktrees";
   return path.isAbsolute(v) ? v : `${root}/${v}`;
 }
 
-// devBranch(root): branchStrategy.development, else origin/HEAD, else the first protectedBranches name (a glob names
-// no branch), else main (as ak-git reads it).
-export function devBranch(root: string): string {
-  let d = kitString(root, "branchStrategy", "development");
-  if (!d) d = git(["-C", root, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).stdout.replace(/\n+$/, "");
-  if (!d) d = devFallback(kitConfig(root)) ?? "";
-  d = d.replace(/^origin\//, "");
-  return d || "main";
-}
+// devBranch(root): git.branches.development, else origin/HEAD, else the first protected name (a glob names no branch),
+// else main (as ak-git reads it).
+export const devBranch = (root: string): string => branches(akConfig(root), root).development;
 
 // linkLocalConfig(primary, wt): symlink the primary checkout's gitignored local config files into a new worktree; a path
 // the worktree already has (file or link) or does not ignore is left alone.

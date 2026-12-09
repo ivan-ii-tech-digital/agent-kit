@@ -1,6 +1,7 @@
 // Gate: every hook script starts with a shebang (or // for TypeScript) and a 2-3 line header; each plugin's
 // hooks.json and its hooks/*.sh and src/hooks/*.ts match both ways, header event/matcher = registration, every
-// HOOK_* a hook reads is on its header switch: line, in the README and a boolean userConfig key in plugin.json.
+// HOOK_* a hook reads and every hooks.<key> it reads through hookMode (a HOOKS row of its lib) is on its header switch:
+// line and in the README.
 import { basename, join, resolve } from "node:path";
 import { byteCmp, glob, isDir, isFile, lines, readText } from "./gate-fs.ts";
 
@@ -193,13 +194,18 @@ export function checkHookHeaders(root: string): { out: string[]; bad: number } {
       const vars = new Set<string>();
       for (const l of lines(body)) for (const m of l.matchAll(/(^|[^A-Za-z0-9_])(HOOK_[A-Z0-9_]+)/g)) vars.add(m[2]!);
       const readme = isFile(join(pdir, "README.md")) ? readText(join(pdir, "README.md")) : "";
-      let cfg: any;
-      try { cfg = JSON.parse(readText(join(pdir, ".claude-plugin/plugin.json"))); } catch { cfg = undefined; }
       for (const v of [...vars].sort(byteCmp)) {
         if (!new RegExp(`(^|[^A-Z0-9_])${v}($|[^A-Z0-9_])`, "m").test(switches)) fail(`${srel}: reads ${v} but its header switch: line does not name it`);
         if (!new RegExp(`(^|[^A-Za-z0-9_])${v}($|[^A-Za-z0-9_])`, "m").test(readme)) fail(`${srel}: reads ${v} but plugins/${p}/README.md does not name it`);
-        const k = v.toLowerCase();
-        if (cfg?.userConfig?.[k]?.type !== "boolean") fail(`${srel}: reads ${v} but plugins/${p}/.claude-plugin/plugin.json has no boolean userConfig.${k}`);
+      }
+      // hooks.<key> switches: each hookMode("<key>") names a HOOKS row of the plugin's lib, on the header and in the README
+      const rows = new Set([...(isFile(join(pdir, "src/lib.ts")) ? readText(join(pdir, "src/lib.ts")) : "").matchAll(/\{ key: "([A-Za-z0-9]+)", def: /g)].map((m) => m[1]!));
+      const keys = new Set([...body.matchAll(/\bhookMode\(\s*"([A-Za-z0-9]+)"/g)].map((m) => m[1]!));
+      for (const k of [...keys].sort(byteCmp)) {
+        const re = new RegExp(`(^|[^A-Za-z0-9_.])hooks\\.${k}($|[^A-Za-z0-9_])`, "m");
+        if (!rows.has(k)) fail(`${srel}: reads hooks.${k} but it is no HOOKS row in plugins/${p}/src/lib.ts`);
+        if (!re.test(switches)) fail(`${srel}: reads hooks.${k} but its header switch: line does not name it`);
+        if (!re.test(readme)) fail(`${srel}: reads hooks.${k} but plugins/${p}/README.md does not name it`);
       }
     }
   }

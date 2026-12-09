@@ -36,12 +36,12 @@ docs/
 │       ├── .change.yaml            once the epic's work starts
 │       └── 1-requirements/ … 6-verification/
 ├── changes/<slug>/                 a change request (CR-n-<name>) or, without phases, any change;
-│   ├── .change.yaml                written by ak-create-feature-branch (status: planning); pr: <n> and merged: <commit> below
+│   ├── .change.yaml                written by ak-create-feature-branch (status: backlog); pr: <n> and merged: <commit> below
 │   └── 1-requirements/ … 6-verification/
 └── archive/                        mirrors phases/ and changes/; written only by ak-archive
 ```
 
-`.change.yaml` records delivery for `ak-roadmap status`. Whoever opens the change's PR adds `pr: <n>` (the PR number; on GitLab `pr: "!<n>"`, the MR iid) and commits it on the change branch, so it lands with the merge; `ak-roadmap status` then finds the merge commit on the development branch, offline: for a PR (`pr: <n>` or `pr: "#<n>"`) the subject ending in `(#n)`, for an MR the subject ending in `(!n)` or the body line `See merge request <path>!n`. The prefix keeps the two apart: GitLab numbers restart at 1 after a move from GitHub. A `merged: <commit>` line, when present, wins. `/spec.implement` writes it right after it opens the PR; a PR opened another way adds it by hand.
+`.change.yaml` records delivery for `ak-roadmap status`. Whoever opens the change's PR adds `pr: <n>` (the PR number; on GitLab `pr: "!<n>"`, the MR iid) and commits it on the change branch, so it lands with the merge; `ak-roadmap status` then finds the merge commit on the development branch, offline: for a PR (`pr: <n>` or `pr: "#<n>"`) the subject ending in `(#n)`, for an MR the subject ending in `(!n)` or the body line `See merge request <path>!n`. The prefix keeps the two apart: GitLab numbers restart at 1 after a move from GitHub. A `merged: <commit>` line, when present, wins. `/spec.implement` writes it right after it opens the PR; a PR opened another way adds it by hand. Its other one-line keys (the status list, the plugin README): `status:`, `approved: <commit>` (typed by the owner, never an agent, except the blocked-stories split of `/spec.implement` and `/spec.roadmap answer` after the last open blocking question (section `clarifications.md`): the folder is Selected for Development while no spec file changed after that commit) and `depends: <ids>` (a change request's dependencies; an epic's are its `Depends on:` line).
 
 A change request is `docs/changes/CR-n-<name>/`: `1-requirements/scope.md` opens with why the change is needed, what it changes (which epic, which HR lines, which stories), the requester's success criteria and the hard negatives (what must not happen), then the usual sections; the same `1-` … `6-` folders follow. The change updates the epic's `requirements.md` and stories in place, and the epic lists the change's slug under `changes:`. Folder names `archive`, `changes` and `phases` are reserved.
 
@@ -91,6 +91,27 @@ An AC names what a user or caller observes at the outermost surface (the screen,
 written), never an inner function: `spec.verify` grades its evidence at that surface.
 
 The `Epic:` line names the epic and the high-level requirements the story serves; it is left out when the project has no `docs/phases/`. An AC has one When and one Then; two are two ACs. A `scope.md` must-not-change line becomes an AC whose Then says the behaviour works as before.
+
+## `clarifications.md`
+
+The change's questions and the owner's answers, in `clarify-first`'s blocks, a dated block per round. A question that
+stops stories from being built (a product question only the owner can answer) is a **blocking question**: its own
+heading (`#` to `######`; it runs to the next heading) with two tag lines at the start of a line directly under it.
+
+```
+### Q3. Can a guest reorder from the order history?
+Blocks: US-2 (AC-2.1, AC-2.3), US-4
+State: open
+...
+```
+
+`Blocks:` names each story it stops, with the ACs in parentheses when only some of them; `State:` is `open` or
+`answered` (absent reads as `open`). The answer goes under the question as `Answer <YYYY-MM-DD>: <text>`, and `State:`
+turns `answered` (`/spec.roadmap answer` writes both; by hand works too). The file is the source of truth: while one is
+open the folder shows Blocked (`ak-roadmap status`, computed, never stored in `.change.yaml`) and `ak-roadmap ready`
+leaves it out; once every one is answered it has its status again (`/spec.roadmap answer` then stamps `approved:` at
+the answer commit, so `ready` lists it). `ak-roadmap questions` lists the open ones and `ak-roadmap
+check --links` reports a malformed tag line. A question with no `Blocks:` line blocks nothing.
 
 ## `2-design/ux-design.md`
 

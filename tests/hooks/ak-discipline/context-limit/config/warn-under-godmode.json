@@ -1,0 +1,28 @@
+{
+  "hook": "plugins/ak-discipline/src/hooks/context-limit.ts",
+  "description": "godMode leaves context-limit running: past warn: PostToolUse adds the save-state context",
+  "config": {
+    "context": {
+      "warnTokens": 600000,
+      "stopTokens": 700000
+    }
+  },
+  "setup": [
+    "mkdir -p t && printf '%s\\n' '{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 2, \"cache_creation_input_tokens\": 1000, \"cache_read_input_tokens\": 0}}}' '{\"type\": \"user\", \"message\": {\"content\": \"tool result\"}}' '{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 2, \"cache_creation_input_tokens\": 1000, \"cache_read_input_tokens\": 648998}}}' '{\"type\": \"user\", \"message\": {\"content\": \"tool result\"}}' > t/s.jsonl"
+  ],
+  "payload": {
+    "hook_event_name": "PostToolUse",
+    "session_id": "s",
+    "transcript_path": "{{PROJ}}/t/s.jsonl",
+    "cwd": "{{PROJ}}",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "ls"
+    }
+  },
+  "expect": "pass",
+  "reasonContains": "Propose to the user now to save the work for a fresh session (/ak-save), and save only on their yes",
+  "localConfig": {
+    "godMode": true
+  }
+}

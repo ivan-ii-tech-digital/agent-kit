@@ -6,7 +6,8 @@
     "git -C {{PROJ}}/repo commit -q --allow-empty -m x",
     "mkdir -p {{PROJ}}/repo/src {{PROJ}}/repo/.claude",
     "git -C {{PROJ}}/repo branch staging",
-    "git -C {{PROJ}}/repo worktree add -q {{PROJ}}/repo/.claude/worktrees/w staging"
+    "git -C {{PROJ}}/repo worktree add -q {{PROJ}}/repo/.claude/worktrees/w staging",
+    "mkdir -p {{PROJ}}/repo/.claude/worktrees/w/.agent-kit && printf '%s\\n' '{\"protectedBranches\":[\"main\"],\"branchStrategy\":{\"development\":\"staging\",\"production\":\"main\"}}' > {{PROJ}}/repo/.claude/worktrees/w/.agent-kit/config.json"
   ],
   "config": {
     "protectedBranches": [

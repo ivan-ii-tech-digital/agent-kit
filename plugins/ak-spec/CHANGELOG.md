@@ -1,5 +1,162 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### Fixed
+
+- A `Blocks:` line in `clarifications.md` is read in linear time: a long line of unclosed `(` hung `ak-roadmap` for
+  minutes. A line over 2000 characters is reported by `check` and still blocks its question, its stories unread.
+- `/spec.roadmap` asks exactly one question per message. A side point such as "solo groomer or salon?" becomes an
+  option of that question or waits for the next message, and the open list repeats only the questions already asked.
+  Before, about one run in three added a second question next to the goal question.
+- `/spec.from-code` no longer caps a run: `--epics` (12) and `--files` (25) are recommended sizes. A map with more
+  areas says `This run covers <N> areas; the recommended batch is <n>` and writes every area you keep; it never asks
+  about the size or leaves areas for a later run. A miner reads past the file budget when its area needs it and gets
+  another HR block when its 40 run out; an epic whose checks still fail after the one retry is blocked alone while the
+  other areas go on.
+- `ak-roadmap ready` leaves out a piece whose branch fails `git check-ref-format --branch` or holds anything but
+  letters, digits, `.`, `_`, `/` and `-` (a letter or digit first), or whose id or folder is not such a plain name
+  (no `..` segment): skills paste these values into commands. `ak-roadmap status` shows such a piece with
+  `unsafe <keys>: not listed by ready`, naming the keys, never the values. An `approved:` value that is not a commit
+  id (7 to 64 hex digits) reads `approved: is not a commit id` and is never handed to git.
+- `ak-resolve-change-dir` refuses (exit 1, naming the key) an unsafe `CHANGE_BRANCH`, `CHANGE_SLUG`, `CHANGE_DIR` (its
+  part from `docs/changes/` or `docs/phases/` on) or `DEV_BRANCH`; `ak-change-progress` refuses a `baseline:` that is
+  not a commit id.
+- `src/lib.ts` gains `items()` (jq's `.[]?`).
+- `ak-check-tasks` reports a `plugin.json` or `marketplace.json` edit as a version change only when the task's text names a version it does not rule out; a description-only edit passes.
+- `ak-unplanned-files` reads a folder entry (`tests/evals/x/`), a glob (`tests/hooks/**/*.json`), a comma list and a `{a,b}` brace entry of `tasks.md` as the files they name, so those files are no longer listed as unplanned.
+
+### Behavior
+
+- `/spec.implement`: a product question only you can answer no longer holds up the change. It is written to
+  `clarifications.md` as its own heading with `Blocks: US-n (AC-n.m), …` and `State: open`; the stories it blocks wait and every other
+  story is built, reviewed and shipped. Still open when the developers finish, the blocked stories and their questions
+  move into a follow-up change request that `depends` on the change, carries its approval and shows Blocked until you
+  answer, and the change goes on to Done; a question that blocks every story stops the run until it is answered.
+- `/spec.implement` and `/spec.verify` fix until green, with no rounds: the verifier's `FAIL`, the merged HEAD, the
+  review rounds 7c–7e, agent QA, the coverage check and the CI loops go on until they pass. A change is blocked only
+  when no progress is possible: `blocked_reason: no-progress` when nothing new is left to try (an old `retry-cap` is
+  read the same), `tool-missing` when a run cannot start or a tool is missing. Before, most loops stopped the change
+  after two rounds with `retry-cap`.
+- `/spec.challenge`, `/spec.from-code`, `/spec.specify` and `/spec.align` send a failed check back to that agent until
+  it passes, instead of once: a challenge finding, a miner's epic and an agent's output are left out, blocked or taken
+  to you only when the agent makes no progress (the same failure with nothing new to try, or it cannot run). A
+  `/spec.from-code` verifier at its turn limit is resumed until it finishes.
+- `/spec.implement`: each developer ends with its branch green on CI (`ak-branch-ci`: push, the full CI, fix every
+  failure at once and run again, no round cap; a stuck technical question to `ak-team:answer` on `fable`; `blocked` only
+  when no progress is possible; the full check set locally when the project has no manual CI trigger or with
+  `--no-pr`). The verifier takes that green run for the gates and runs only each task's `VALIDATE:`; the lead folds
+  each branch with `ak-fold` and stops its developer, and a fold conflict goes back to that developer. The change
+  branch's full check set at 7d and in agent QA is the PR's own CI (`ak-pr-wait`), fixed until green; it no longer
+  runs locally unless `--no-pr` or the PR has no checks. After the fold, a red merged HEAD goes to the fixer.
+- `/spec.implement` hands its PR to merge-pr on "merge", "land" or `ship-it` (also "ship it"); the bare word "ship"
+  stops at the PR, and the PR-mode lines say `"merge" or "ship-it"`. No note line follows the mode line any more.
+- `ak-roadmap status` shows each epic and change folder's status on one list (Backlog, In Refinement, Refined,
+  Selected for Development, In Progress, Code Review, Ready for AQA, AQA In Progress, AQA Done, Done, Released,
+  Archived; Blocked (was <status>), Won't Do) instead of open, built, shipped or archived, worked out from
+  `.change.yaml`, the Progress lines, the PR, the merges and the archive. A folder is also read on its own `feat/*`
+  branch and in its worktree, the furthest copy winning: an epic built on its branch shows its real status, and a
+  folder only on a branch no longer reads "in progress" whatever its state. The note counting folders with no
+  `merged:` or `pr:` line is gone. `status --tsv` keeps its columns; its state is the stored word (`done`,
+  `released`, `code-review`, …), read by the `ak-archive` gate. Old folders are read, never rewritten: `planning` is
+  inferred from the files as before, `specified` reads In Refinement, `aligned` Refined, `built` Code Review,
+  `shipped` Released.
+- `ak-create-feature-branch` writes `status: backlog` (was `planning`) into a new `.change.yaml`.
+- `ak-change-progress` reports `status` on the list (`refined`, `in-refinement`, `backlog` when inferred; an old word
+  read onto it) and adds `status_stored`, the word as written.
+- `/spec.specify` sets `status: in-refinement` in the change folder's `.change.yaml` when it has written the stories,
+  and `/spec.align` sets `status: refined` when the alignment approves (`approved-as-is` or `approved-with-changes`);
+  a `deferred` or `blocked` alignment leaves the status alone. Each replaces only an absent status or a planning
+  word (`backlog`, `planning`, `in-refinement`, `refined`, `specified`, `aligned`); `blocked`, `wont-do` and a build
+  status stay. Neither writes `approved:` or `depends:`: after an approving alignment `/spec.align` says the change
+  becomes ready to build when the owner sets `approved: <commit>`, and that `ak-roadmap ready` then lists it.
+- `/spec.roadmap` status and the epic ready check read the status list (Backlog, In Refinement, Refined, Selected
+  for Development, In Progress, Code Review, Ready for AQA, AQA In Progress, AQA Done, Done, Released, Archived;
+  Blocked, Won't Do): a `Depends on:` epic counts when it is Done or Released.
+- `/spec.implement` claims the change first: it writes `status: in-progress`, commits and pushes it, and merges the
+  development branch into the change branch before it builds. It stops, naming the worktree and the last commit's
+  author, when another worktree holds a change that is In Progress or later; a run in the change branch's own
+  worktree fast-forwards to what an earlier run pushed and resumes. `--no-pr` commits the claim and pushes nothing.
+- `/spec.implement` opens the pull request as a draft when code review starts (every task merged into the change
+  branch): simplify, the security review and the fresh exit reviewer run on the draft. `status` stays `in-progress`;
+  `pr:` is written as before; `built` is no longer written. The Progress markers `- code review · started`,
+  `- review · APPROVE` and `- aqa · started | passed | failed: <ids>` are pushed as they are written, so
+  `ak-roadmap` shows Code Review, Ready for AQA, AQA In Progress and AQA Done.
+- `/spec.implement` runs agent QA once, after the exit reviewer approves with no open security finding: a fresh
+  `spec-verify` agent grades every AC and EC and the full check set runs at that commit. A failure sends the change
+  back to In Progress with the failed criteria named; only the fix is reviewed and agent QA re-checks the failed rows
+  (two rounds, then the retry cap). On a pass the PR is marked ready (`ak-forge pr ready`). `spec-verify` no longer
+  runs in Phase 7.
+- Every `spec.*` command is model-invocable: the agent runs one when you ask in plain words ("specify this feature", "verify the change"); each description opens with "Use when the user asks…", so none fires on its own, and `/spec.implement` still merges only on a merge request. The deprecated `/align` and `/baux.specify` stay user-only.
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level; outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+- `ak-create-feature-branch` starts `pnpm` with an argument array and no `shell: true` (Node 24's DEP0190 warning).
+
+### Added
+
+- Blocking questions: a question in a change or epic folder's `clarifications.md` that carries the lines
+  `Blocks: US-n (AC-n.m, ...), ...` and `State: open` under its heading blocks the stories it names. Until it is
+  merged such a folder is `Blocked (<n> open questions; was <status>)` in `ak-roadmap status` and waits in
+  `ak-roadmap ready`; once every question says `State: answered` it has its status again without a hand edit, so an
+  approved folder is listed by `ready` (answering no longer stales `approved:`; `clarifications.md` is not a spec
+  file); a stored `status: blocked` holds as before. `ak-roadmap questions [<scope>] [--json]` lists every open blocking question with its
+  `file:line`, grouped phase → epic → change → story, and `ak-roadmap check --links` reports malformed tag lines.
+- `/spec.roadmap answer [<scope>]`: the open blocking questions, one per message; each answer is written under its
+  question as `Answer <date>: …` and its `State:` turns `answered`, committed on the folder's branch; once a folder's
+  last one is answered, `approved:` is stamped at that commit so `ak-roadmap ready` lists it. Answering in
+  `clarifications.md` by hand counts the same. The templates `README.md` documents the `clarifications.md` tag lines.
+- `/spec.roadmap import <path>...` turns existing Markdown requirement documents (files or folders, anywhere) into
+  the roadmap. It reads the current roadmap first and the sources as data, shows the phase, epics and `HR-n` lines it
+  found with each one's source `file:line` and its match or conflict with existing lines, and the Product Owner asks
+  every gap and conflict as a `clarify-first` question before anything is written. On your yes it writes through the
+  usual edit protocol (a first phase when there is none, the source named in each Problem line's evidence), runs the
+  epics ready check, then asks which sources to keep or remove.
+- `ak-roadmap ready [--json]`: the pieces to build now: Selected for Development (`approved: <commit>` in
+  `.change.yaml`, typed by the owner, and no spec file of the folder changed since), every dependency Done (a
+  change's `depends: <ids>`, an epic's `Depends on:` line), neither taken nor Blocked, folders only on a pushed
+  `feat/*` branch included; then why each other approved piece waits. `--json` prints
+  `[{"id","dir","branch","title","approved"}]`, `[]` when none; exit 0 either way.
+- `/spec.roadmap split <folder>`: a specified epic or change whose stories are only partly ready is split by
+  readiness. It proposes one row per story (ready or not, why, the stories it needs); on your yes the unready
+  stories, and the stories that need them, move with their ACs, edge and test cases, design rows and alignment lines
+  (ids unchanged) to a new change request whose `.change.yaml` has `depends: <the first folder's id>`; the ready
+  stories stay with their design and alignment. Readiness stays per folder; `approved:` is never written.
+
+### Changed
+
+- `/spec.tech`'s overview names `Investigated at: <sha>`, the commit the architects read. `/spec.align` (at its start)
+  and `/spec.implement` (before its architect writes `tasks.md`) re-check the `3-technical/` citations against the
+  code now with `ak-check-citations --relocate`: moved citations are re-pointed and committed
+  (`docs(<slug>): re-point tech citations`); each gone, ambiguous or changed-since finding is re-checked by the
+  architect (in `/spec.align`, the feasibility lead), which confirms it or marks it `Stale: <what changed>`; a binding
+  decision of the overview resting on such a finding is asked of you, never kept silently.
+- The `/spec.specify` and `/spec.align` seat files, `/spec.challenge`, `/spec.from-code` and its map step no longer
+  tell an agent to read `.agent-kit/product.md` and `.agent-kit/stack.md`: they reach it through the root
+  `CLAUDE.md`'s imports, with the project's constitution, and it reads one only when it is not in its context. A `fresh`
+  seat of `/spec.challenge` or `/spec.from-code` still gets all three named in its prompt.
+- `src/lib.ts` synced: the kit knows the config key `git.ciApp` (ak-git `ak-forge`'s GitHub App for CI calls).
+- `src/lib.ts` synced: the kit knows the config keys `git.ciWorkflow` (default `ci.yml`) and `git.ciHostedOverflow`,
+  read by ak-git's `ak-branch-ci`. Nothing changes in this plugin.
+- `src/lib.ts` synced: the Windows-only paths are gone (drive-letter `fsPath()`, the PATHEXT lookup, `cmdShim()`, the
+  Git Bash search, `AK_PROC_SOURCE=win`); `gitBash()` is now `bashBin()` (`AK_BASH`, else `bash`). No change on Linux or
+  macOS.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.unattendedMerge` switch.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.weakenedTests` switch and the `qualityGates.testFiles` key.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- `src/lib.ts` synced: `runHooks()` skips the checks marked `gate` while the kit config sets `"godMode": true`.
+- Code comments no longer cite internal kit documents.
+
+### Removed
+
+- The deprecated `/align` and `/baux.specify` stubs: type `/spec.align` and `/spec.specify`.
+- Windows-only code in `ak-archive` and `ak-create-feature-branch` (backslash paths, the Git Bash `/c/x` form, `pnpm`
+  as a `.cmd`): the kit supports Linux and macOS.
+
+### Deprecated
+
+- `protectedBranches`, `branchStrategy`: use `git.branches.protected`, `.development`, `.production`; still read until the next release.
+
 ## 0.2.0 (2026-12-02)
 
 ### Fixed

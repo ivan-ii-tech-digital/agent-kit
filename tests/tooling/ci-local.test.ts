@@ -1,18 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cmdShim } from "../../scripts/lib.canonical.ts";
 import { join } from "node:path";
-import { GATES, PARTS, SERIAL, commandFor, formatSummary, joinParts, runGates, spawnSpec, testConcurrency, toolsStep, which } from "../../scripts/lib/ci-local.ts";
+import { GATES, PARTS, SERIAL, failAnnotations, formatSummary, joinParts, runGates, testConcurrency, toolsStep } from "../../scripts/lib/ci-local.ts";
 import { kitRoot, run, tempDir } from "../../scripts/lib/harness.ts";
 
 const CI = join(kitRoot(), "scripts/ci-local.ts");
 // NODE_TEST_CONTEXT unset: a suite gate's own `node --test` must not run as a child of this one
-const env = (extra: NodeJS.ProcessEnv = {}) => ({ ...process.env, NODE_TEST_CONTEXT: undefined, AK_CI_LOCAL_SKIP_TOOLS: "1", CLAUDECODE: "", AK_COMPACT_QUALITY_LOGS: "", AK_VERBOSE: "", CI: "", AK_SKIP_GATES: "", ...extra });
+const env = (extra: NodeJS.ProcessEnv = {}) => ({ ...process.env, NODE_TEST_CONTEXT: undefined, AK_CI_LOCAL_SKIP_TOOLS: "1", CLAUDECODE: "", AK_CHECK_OUTPUT: "", AK_COMPACT_QUALITY_LOGS: "", AK_VERBOSE: "", CI: "", AK_SKIP_GATES: "", ...extra });
 const ci = (args: string[], extra: NodeJS.ProcessEnv = {}) => run("node", [CI, ...args], { env: env(extra), timeoutMs: 300_000 });
 
 test("the gate list and serial group are today's", () => {
-  assert.equal(GATES.length, 37); // hook-fixtures-node merged into hook-tests; shellcheck retired; doc-links and config-keys added
+  assert.equal(GATES.length, 39); // hook-fixtures-node merged into hook-tests; shellcheck retired; doc-links and config-keys added; audit (the kit audits its own lockfile); private-plugins (the private plugins' suites)
   assert.equal(GATES[0], "syntax");
   assert.equal(GATES.at(-1), "public-export");
   assert.equal(new Set(GATES).size, GATES.length);
@@ -26,6 +25,22 @@ test("hook-tests runs as three pool units (fixtures, red-on-base, self-test), jo
   assert.deepEqual(joinParts([r("skills", "PASS", 1), r("hook-tests:fixtures", "PASS", 9), r("hook-tests:red-on-base", "FAIL", 2), r("hook-tests:self-test", "PASS", 5), r("pins", "FAIL", 0)]),
     [r("skills", "PASS", 1), r("hook-tests", "FAIL", 9), r("pins", "FAIL", 0)]);
   assert.deepEqual(joinParts([r("hook-tests:fixtures", "PASS", 3), r("hook-tests:red-on-base", "PASS", 4), r("hook-tests:self-test", "PASS", 1)]), [r("hook-tests", "PASS", 4)]);
+});
+
+test("failAnnotations: one GitHub error annotation per failed gate, none for a pass or a skip", () => {
+  assert.equal(
+    failAnnotations([{ gate: "a", status: "FAIL", secs: 3 }, { gate: "b", status: "SKIP", secs: 0 }, { gate: "c", status: "PASS", secs: 2 }, { gate: "d", status: "FAIL", secs: 1 }]),
+    "::error title=a::FAIL a\n::error title=d::FAIL d\n",
+  );
+});
+
+test("failAnnotations: GitHub keeps 10 per step, so exactly 10 stay single and past 10 the 10th holds the rest", () => {
+  const fails = (n: number) => Array.from({ length: n }, (_, i) => ({ gate: `g${i + 1}`, status: "FAIL" as const, secs: 1 }));
+  const single = (n: number) => Array.from({ length: n }, (_, i) => `::error title=g${i + 1}::FAIL g${i + 1}\n`).join("");
+  assert.equal(failAnnotations(fails(10)), single(10));
+  assert.equal(failAnnotations(fails(12)), `${single(9)}::error title=3 gates::FAIL g10, g11, g12\n`);
+  // a name (ak-check-all's come from the user's config) cannot end the workflow command or start another
+  assert.equal(failAnnotations([{ gate: "a:b,c%\n::x", status: "FAIL", secs: 1 }]), "::error title=a%3Ab%2Cc%25%0A%3A%3Ax::FAIL a:b,c%25%0A::x\n");
 });
 
 test("formatSummary equals the bash summary byte for byte", () => {
@@ -105,38 +120,10 @@ test("constitution fails on a Version that differs from the newest history entry
   assert.match(r.out, /FAIL constitution: Version '2.0.0' != newest history entry '1.9.0'/);
 });
 
-test("commandFor runs a .sh file through Git Bash on win32 and directly elsewhere", () => {
-  assert.deepEqual(commandFor("/k/scripts/a.sh", ["x"], "linux"), ["/k/scripts/a.sh", ["x"]]);
-  assert.deepEqual(commandFor("/k/scripts/a.sh", ["x"], "darwin"), ["/k/scripts/a.sh", ["x"]]);
-  const [cmd, args] = commandFor("C:\\k\\scripts\\a.sh", ["x"], "win32");
-  assert.match(cmd, /bash/);
-  assert.deepEqual(args, ["C:/k/scripts/a.sh", "x"]);
-  assert.deepEqual(commandFor("node", ["a.mjs"], "win32"), ["node", ["a.mjs"]]);
-});
-
-test("which finds PATHEXT names on win32 only", () => {
-  const env = { PATH: "C:\\a;C:\\b", PATHEXT: ".EXE;.CMD" };
-  const has = (p: string) => p.startsWith("C:\\b") && p.endsWith("claude.CMD");
-  assert.match(which("claude", "win32", env, has) ?? "", /^C:\\b.claude\.CMD$/);
-  assert.equal(which("claude", "linux", { PATH: "/a:/b" }, (p) => p === "/b/claude"), "/b/claude");
-  assert.equal(which("claude", "linux", { PATH: "/a:/b", PATHEXT: ".CMD" }, (p) => p === "/b/claude.CMD"), undefined);
-});
-
 test("a --root that does not exist exits 64 with one line", () => {
   const r = ci(["--root", "/nonexistent/ak-x", "constitution"]);
   assert.equal(r.code, 64);
   assert.equal(r.out, "ci-local: no such dir: /nonexistent/ak-x\n");
-});
-
-test("claude (the modules gate's calls included) is spawned through the shim builder", () => {
-  const cmd = spawnSpec("claude", ["plugin", "validate", "--strict", "D"], "linux");
-  assert.deepEqual(cmd, { cmd: "claude", args: ["plugin", "validate", "--strict", "D"], verbatim: false });
-  const shim = cmdShim("claude", ["plugin", "validate"], "C:\\n\\claude.cmd", "win32");
-  assert.equal(shim.verbatim, true);
-  assert.match(shim.args.join(" "), /^\/d \/s \/c .*claude\.cmd/);
-  const src = readFileSync(join(kitRoot(), "scripts/lib/ci-local.ts"), "utf8");
-  assert.doesNotMatch(src, /\brun\("claude"/);
-  assert.match(src, /quiet\("claude"/);
 });
 
 test("AK_CI_LOCAL_SKIP_TOOLS=1 skips the tools download; without it node runs scripts/tools.ts", () => {
@@ -168,20 +155,25 @@ test("a suite gate whose tests/<area> holds no .test.ts file fails and says so",
   assert.match(r.out, /^FAIL doctor /m);
 });
 
-// A probe test file: logs `<name> <start ms> <end ms>` around a 1 s wait.
-const probe = (dir: string, name: string) => writeFileSync(join(dir, name), `import { test } from "node:test";
-import { appendFileSync } from "node:fs";
+// A probe test file: marks its start, waits until every .test.ts file of its dir has started or waitMs has passed,
+// then logs `<name> <start ms> <end ms>`. No wall-clock race: when the files run at once, each one ends only after
+// the others started, however slow a loaded machine starts them; run one at a time, each ends before the next starts.
+const probe = (dir: string, name: string, waitMs: number) => writeFileSync(join(dir, name), `import { test } from "node:test";
+import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 test("probe", async () => {
-  const t0 = Date.now();
-  await new Promise((r) => setTimeout(r, 1000));
-  appendFileSync(join(import.meta.dirname, "probe.log"), "${name} " + t0 + " " + Date.now() + "\\n");
+  const t0 = Date.now(), dir = import.meta.dirname, count = (ext) => readdirSync(dir).filter((f) => f.endsWith(ext)).length;
+  writeFileSync(join(dir, "${name}.started"), "");
+  while (count(".started") < count(".test.ts") && Date.now() - t0 < ${waitMs}) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 20)); // a sibling's start ms is never this file's end ms
+  appendFileSync(join(dir, "probe.log"), "${name} " + t0 + " " + Date.now() + "\\n");
 });
 `);
-const probeRoot = (areas: Record<string, string[]>) => {
+/** waitMs: how long a probe waits for its siblings; long where they must overlap (only a broken run pays it). */
+const probeRoot = (areas: Record<string, string[]>, waitMs = 1000) => {
   const root = tempDir("ak-ci-local-test");
   writeFileSync(join(root, "package.json"), '{"type":"module"}\n');
-  for (const [a, files] of Object.entries(areas)) { mkdirSync(join(root, "tests", a), { recursive: true }); for (const f of files) probe(join(root, "tests", a), f); }
+  for (const [a, files] of Object.entries(areas)) { mkdirSync(join(root, "tests", a), { recursive: true }); for (const f of files) probe(join(root, "tests", a), f, waitMs); }
   return root;
 };
 /** The probe files that ran in tests/<area>, sorted, and whether any two of them ran at the same time. */
@@ -203,7 +195,7 @@ test("testConcurrency: one gate runs jobs() test files at once, more gates run o
 });
 
 test("a suite gate runs its files AK_PARALLEL_JOBS at a time alone, one at a time beside another gate", () => {
-  const one = probeRoot({ doctor: ["a.test.ts", "b.test.ts"] });
+  const one = probeRoot({ doctor: ["a.test.ts", "b.test.ts"] }, 60_000);
   let r = ci(["--root", one, "doctor"], { AK_PARALLEL_JOBS: "2" });
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(probeLog(one, "doctor"), { files: ["a.test.ts", "b.test.ts"], overlap: true });
@@ -230,7 +222,7 @@ test("every tests/forge test file runs in exactly one of forge and forge-gitlab"
   assert.deepEqual(probeLog(root, "forge").files, ["extra.test.ts", "forge.test.ts", "gitlab.test.ts"]);
 });
 
-// the public tree has no .agent-kit/ (SPEC §9.1)
+// the public tree has no .agent-kit/
 test("each gate's paths in the kit config cover the files that gate reads (ak-check-all --changed runs it)", { skip: !existsSync(join(kitRoot(), ".agent-kit/config.json")) }, () => {
   const ci: { name: string }[] = JSON.parse(readFileSync(join(kitRoot(), ".agent-kit/config.json"), "utf8")).qualityGates.ci;
   const cases: [string, string][] = [
@@ -240,6 +232,7 @@ test("each gate's paths in the kit config cover the files that gate reads (ak-ch
     ["plugins/ak-x/bin/ak-new", "standalone-skills"], // a kit bin a standalone skill names must be guarded
     ["tests/x/x.test.ts", "skills"], // every executable has a test naming it
     ["scripts/lib/changelog.ts", "constitution"], // the version checker's self-test runs on it
+    ["package-lock.json", "audit"], // a dependency change is audited
   ];
   for (const [i, [file, gate]] of cases.entries()) {
     const row = ci.find((g) => g.name === gate);

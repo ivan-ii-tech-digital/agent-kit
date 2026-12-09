@@ -1,0 +1,29 @@
+{
+  "hook": "plugins/ak-git/bin/ak-cleanup-worktrees",
+  "description": "A landed, idle worktree whose parent folder is read-only stays whole (folder and git entry) and is named with the reason",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b feat/x {{PROJ}}/.claude/worktrees/x main",
+    "echo y > {{PROJ}}/.claude/worktrees/x/f",
+    "git -C {{PROJ}}/.claude/worktrees/x add f",
+    "git -C {{PROJ}}/.claude/worktrees/x -c user.name=t -c user.email=t@t commit -q -m feat",
+    "git -C {{PROJ}} merge -q --ff-only feat/x",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "find {{PROJ}}/.claude/worktrees/x -exec touch -t 200001010000 {} +",
+    "chmod a-w {{PROJ}}/.claude/worktrees"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "no write permission in"
+}

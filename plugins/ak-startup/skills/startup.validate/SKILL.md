@@ -1,7 +1,6 @@
 ---
 name: startup.validate
-description: Pressure-test one business idea with the user, one question at a time, ending in go, no-go or needs evidence.
-disable-model-invocation: true
+description: "Use when the user asks to validate or pressure-test a business idea: one question at a time, ending in go, no-go or needs evidence."
 argument-hint: <the idea in one line>
 ---
 

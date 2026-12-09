@@ -1,14 +1,13 @@
 // Hook decision-table runner (scripts/run-hook-fixtures.ts): pipes each tests/hooks/<plugin>/<hook>/[<group>/]<case>.json
 // payload to its hook, ported check or bin and compares the decision with .expect; fixture format in tests/README.md.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { cp, rm } from "node:fs/promises";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { gitBash } from "../../plugins/ak-guard/src/lib.ts";
+import { envName, bashBin, HOOKS } from "../../plugins/ak-guard/src/lib.ts";
 import { fakeBin } from "./fakes.ts";
 import { gitEnv, gitPath, jobs, pool, tempDir } from "./harness.ts";
-import { killGroup } from "./shims/proc.ts";
 
 export type CaseOpts = { root: string };
 export type Decision = "deny" | "ask" | "block" | "pass";
@@ -17,14 +16,12 @@ type Fixture = Record<string, any>;
 
 const KEYS = ["hook", "setup", "config", "localConfig", "env", "payload", "expect", "reasonContains", "noContext", "shown", "shownLacks", "description", "sweep", "os", "writes"];
 const DECISIONS = ["deny", "ask", "block", "pass"];
-const OS = process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
-const WIN = process.platform === "win32";
+const OS = process.platform === "darwin" ? "darwin" : "linux";
 /** AK_HOOK_TIMEOUT in seconds; anything but a positive number means 60; at most 2147483 (the longest Node timer). */
 export const hookTimeout = (v: string | undefined) => (Number(v) > 0 ? Math.min(Number(v), 2147483) : 60);
 const TIMEOUT_S = hookTimeout(process.env.AK_HOOK_TIMEOUT);
 const USAGE = "usage: run-hook-fixtures.ts [--root DIR] [--self-test | --mutate | --red-on-base REF] [case.json | dir ...]";
 
-const slash = (p: string) => p.replaceAll("\\", "/"); // {{PROJ}} lands in bash setup lines: no backslashes
 const bytewise = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** jq's `a // b`: null and false fall through. */
 const alt = (v: unknown, d: unknown): any => (v === undefined || v === null || v === false ? d : v);
@@ -37,7 +34,7 @@ const short = (s: string) => `${s}\n`.slice(0, 300).replaceAll("\n", " "); // he
 
 let GEN = "";
 /**
- * Runner-made files, once per process: node stubs first on every case's PATH (a `.cmd` beside each on Windows) — a gh
+ * Runner-made files, once per process: node stubs first on every case's PATH — a gh
  * that fails unless the case's AK_TEST_GH names a canned sh script, and the timeout and setsid shims, so no case needs
  * coreutils or util-linux.
  */
@@ -52,10 +49,7 @@ function gen(): string {
 if (g) process.exit(require("child_process").spawnSync("sh", [g, ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1);
 process.stderr.write("gh: not available in hook tests\\n");
 process.exit(1);`;
-  for (const [n, js] of [["gh", gh], ["timeout", shim("timeout")], ["setsid", shim("setsid")]] as const) {
-    const f = fakeBin(stubs, n, js);
-    if (WIN) writeFileSync(`${f}.cmd`, `@"${process.execPath}" "${f}" %*\r\n`);
-  }
+  for (const [n, js] of [["gh", gh], ["timeout", shim("timeout")], ["setsid", shim("setsid")]] as const) fakeBin(stubs, n, js);
   return GEN;
 }
 
@@ -78,13 +72,13 @@ function invalid(fx: unknown): boolean {
     isObj(alt(fx.config, {})) && isObj(alt(fx.localConfig, {})) && typeof alt(fx.reasonContains, "") === "string" &&
     typeof alt(fx.sweep, false) === "boolean" && typeof alt(fx.noContext, false) === "boolean" &&
     (!("shown" in fx) || typeof fx.shown === "string" || fx.shown === false) && isStrs(alt(fx.shownLacks, [])) && isStrs(alt(fx.writes, [])) &&
-    Array.isArray(os) && os.length > 0 && os.every((o: unknown) => ["linux", "darwin", "win32"].includes(o as string)) &&
+    Array.isArray(os) && os.length > 0 && os.every((o: unknown) => ["linux", "darwin"].includes(o as string)) &&
     Object.keys(fx).every((k) => KEYS.includes(k))
   );
 }
 
-// {{UID}}: the runner's user id (a user that always owns processes this session did not start); "" on Windows
-const UID = String(process.getuid?.() ?? "");
+// {{UID}}: the runner's user id (a user that always owns processes this session did not start)
+const UID = String(process.getuid!());
 const subst = (v: unknown, proj: string): any =>
   typeof v === "string" ? v.split("{{PROJ}}").join(proj).split("{{UID}}").join(UID) : Array.isArray(v) ? v.map((x) => subst(x, proj)) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, subst(x, proj)])) : v;
 
@@ -132,10 +126,9 @@ function exec(cmd: string, args: string[], o: { cwd: string; env: NodeJS.Process
   return new Promise((done) => {
     let timedOut = false;
     let ended = false;
-    const c = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: [...fds], windowsHide: true, detached: !WIN });
+    const c = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: [...fds], detached: true });
     if (c.pid) o.groups.push(c.pid), live.add(c.pid);
-    // the timer is cleared on exit, so on Windows the pid taskkill gets is still this child's
-    const timer = o.timeoutS ? setTimeout(() => { timedOut = true; WIN ? killGroup(c.pid) : stopGroups([c.pid!]); }, o.timeoutS * 1000) : undefined;
+    const timer = o.timeoutS ? setTimeout(() => { timedOut = true; stopGroups([c.pid!]); }, o.timeoutS * 1000) : undefined;
     const finish = (code: number) => {
       if (ended) return;
       ended = true;
@@ -159,7 +152,7 @@ export async function runCase(file: string, opts: CaseOpts): Promise<CaseResult>
   return runFixture(fx, file, label(file, opts.root), opts, true);
 }
 
-const label = (f: string, root: string) => slash(f.startsWith(root + "/") || f.startsWith(root + "\\") ? f.slice(root.length + 1) : f);
+const label = (f: string, root: string) => (f.startsWith(root + "/") ? f.slice(root.length + 1) : f);
 
 /** io: the generated entry cases' stdin file (instead of the payload) and the hook's PATH. */
 async function runFixture(fx: unknown, file: string, rel: string, { root }: CaseOpts, folderCheck: boolean, io: { stdin?: string; path?: string } = {}): Promise<CaseResult> {
@@ -171,8 +164,8 @@ async function runFixture(fx: unknown, file: string, rel: string, { root }: Case
   if (Array.isArray(f.os) && !f.os.includes(OS)) return { label: rel, status: "SKIP", detail: `runs on ${f.os.join(" ")} only` };
 
   const hooksDir = join(root, "tests/hooks") + "/";
-  if (folderCheck && slash(file).startsWith(slash(hooksDir))) {
-    const sub = slash(file).slice(slash(hooksDir).length);
+  if (folderCheck && file.startsWith(hooksDir)) {
+    const sub = file.slice(hooksDir.length);
     const plugin = sub.split("/")[0]!;
     const folder = (sub.includes("/") ? sub.slice(sub.indexOf("/") + 1) : sub).split("/")[0]!;
     const base = hook.split("/").pop()!.replace(/\.ts$/, "").replace(/^ak-/, "");
@@ -199,13 +192,13 @@ async function runFixture(fx: unknown, file: string, rel: string, { root }: Case
     src = join(root, tsSrc(hook));
   } else {
     if (!isFile) return fail(`hook not found: ${hook}`);
-    entry = [gitBash(), hookAbs];
+    entry = [bashBin(), hookAbs];
   }
 
   const work = mkdtempSync(join(gen(), "case."));
   const groups: number[] = [];
   try {
-    const proj = slash(join(work, "proj"));
+    const proj = join(work, "proj");
     const tmp = join(work, "tmp");
     const home = join(work, "home");
     for (const d of [proj, tmp, home]) mkdirSync(d, { recursive: true });
@@ -218,17 +211,13 @@ async function runFixture(fx: unknown, file: string, rel: string, { root }: Case
       GIT_COMMITTER_NAME: "agent-kit-test", GIT_COMMITTER_EMAIL: "agent-kit-test@example.invalid",
       CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PLUGIN_DATA: join(work, "plugin-data"),
     };
-    if (WIN) {
-      for (const k of ["SystemRoot", "windir", "ComSpec", "PATHEXT", "SystemDrive", "ProgramFiles", "ProgramData"]) if (process.env[k]) base[k] = process.env[k];
-      Object.assign(base, { USERPROFILE: home, TEMP: tmp, TMP: tmp });
-    }
     const caseEnv: Record<string, string> = subst(alt(f.env, {}), proj);
     for (const k of Object.keys(caseEnv)) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return fail(`bad env name: ${k}`);
 
     const log = join(work, "setup.log");
     for (const cmd of subst(alt(f.setup, []), proj) as string[]) {
       // the baseline PATH even when env sets one, so setup can build the PATH a case names
-      const rc = await exec(gitBash(), ["-c", cmd], { cwd: proj, env: { ...base, ...caseEnv, PATH: base.PATH }, out: log, err: log, groups });
+      const rc = await exec(bashBin(), ["-c", cmd], { cwd: proj, env: { ...base, ...caseEnv, PATH: base.PATH }, out: log, err: log, groups });
       if (rc !== 0) return fail(`setup failed: ${cmd} :: ${tail3(readFileSync(log, "utf8"))}`);
     }
     if ("config" in f || "localConfig" in f) mkdirSync(join(proj, ".agent-kit"), { recursive: true });
@@ -243,7 +232,7 @@ async function runFixture(fx: unknown, file: string, rel: string, { root }: Case
     const homeAfter = snap(home);
     const changed = [...homeAfter.filter((l) => !homeBefore.includes(l)), ...homeBefore.filter((l) => !homeAfter.includes(l))][0];
     if (changed !== undefined) return fail(`hook changed $HOME: ${changed.split("\t")[0]}`);
-    // Constitution I: a hook writes only under ${TMPDIR}, and there only what its header's writes: names (or below it)
+    // A hook writes only under ${TMPDIR}, and there only what its header's writes: names (or below it)
     const res = writesRes(src);
     const wrote = snap(tmp).filter((l) => !tmpBefore.has(l)).sort(bytewise).map((l) => l.split("\t")[0]!);
     for (const p of wrote) {
@@ -294,7 +283,20 @@ async function runFixture(fx: unknown, file: string, rel: string, { root }: Case
     return { label: rel, status: "PASS", detail: got, decision: got };
   } finally {
     stopGroups(groups);
-    await rm(work, { recursive: true, force: true }); // async: a sync delete stalls the other cases' processes
+    // async: a sync delete stalls the other cases' processes
+    await rm(work, { recursive: true, force: true }).catch(() => (ownerWritable(work), rm(work, { recursive: true, force: true })));
+  }
+}
+
+/** A case may leave a read-only folder (chmod a-w): give the owner its bits back so the case tree can be deleted. */
+function ownerWritable(d: string): void {
+  try {
+    const st = lstatSync(d);
+    if (!st.isDirectory()) return;
+    chmodSync(d, st.mode | 0o700);
+    for (const n of readdirSync(d)) ownerWritable(join(d, n));
+  } catch {
+    // gone or not ours: the delete reports what is left
   }
 }
 
@@ -304,13 +306,11 @@ const alive = (g: number) => { try { process.kill(-g, 0); return true; } catch {
 
 /**
  * Stops the case's process groups: SIGTERM (the timeout and setsid shims pass it on to their command's group), up to
- * 500 ms for them to go, then SIGKILL. POSIX only: Windows has no groups and reuses pids fast, so a recorded pid may
- * be another process by now.
+ * 500 ms for them to go, then SIGKILL.
  * ponytail: on POSIX a group id freed during the case could be reused by then too; pids wrap far slower than a case runs.
  */
-export function stopGroups(groups: number[], win = WIN): void {
+export function stopGroups(groups: number[]): void {
   for (const g of groups) live.delete(g);
-  if (win) return;
   for (const g of groups) try { process.kill(-g, "SIGTERM"); } catch { /* gone */ }
   const nap = new Int32Array(new SharedArrayBuffer(4));
   for (let i = 0; i < 20 && groups.some(alive); i++) Atomics.wait(nap, 0, 0, 25);
@@ -386,6 +386,17 @@ async function fixture(file: string, opts: CaseOpts): Promise<CaseResult[]> {
 
 /** HOOK_* switch names in a file, _STRICT ones left out, sorted (bash: grep -oE '\bHOOK_[A-Z0-9_]+' | grep -v _STRICT | sort -u). */
 const switches = (text: string) => [...new Set(text.match(/\bHOOK_[A-Z0-9_]+/g) ?? [])].filter((s) => !s.endsWith("_STRICT")).sort(bytewise);
+/**
+ * The hooks.<key> switches a file reads (`hookMode("<key>"` calls), sorted; a key whose accepted values (the lib's
+ * HOOKS row) hold no "off" needs no off case.
+ */
+const hookKeys = (text: string) =>
+  [...new Set([...text.matchAll(/\bhookMode\(\s*"([A-Za-z0-9]+)"/g)].map((m) => m[1]!))]
+    .filter((k) => HOOKS.find((h) => h.key === k)?.values.includes("off") ?? true)
+    .sort(bytewise);
+/** A pass case that turns hooks.<key> off: in config, localConfig or its HOOK_<NAME> env. */
+const offCase = (c: Fixture, k: string) =>
+  [c.config, c.localConfig].some((f) => isObj(f) && isObj(f.hooks) && f.hooks[k] === "off") || (isObj(c.env) && c.env[envName(k)] === "off");
 const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
 
 /**
@@ -406,7 +417,7 @@ function coverageHooks(root: string): string[] {
 }
 
 /**
- * One hook's entry checks (constitution I: it fails open on empty stdin and on a > 64 KB payload with every switch
+ * One hook's entry checks (it fails open on empty stdin and on a > 64 KB payload with every switch
  * off), then its fixture coverage (bash cover_hook).
  */
 async function coverHook(hook: string, opts: CaseOpts): Promise<CaseResult[]> {
@@ -417,7 +428,8 @@ async function coverHook(hook: string, opts: CaseOpts): Promise<CaseResult[]> {
   const src = /\/bin\//.test(rel) && /^#!.*node/.test(read(hook).split("\n", 1)[0]!) ? join(root, tsSrc(rel)) : hook;
 
   const small = { hook: rel, expect: "pass", payload: { hook_event_name: "PreToolUse", session_id: "entry", tool_name: "Write", tool_input: { file_path: "{{PROJ}}/x.txt", content: "x" }, cwd: "{{PROJ}}" } };
-  const big = { ...small, env: Object.fromEntries(switches(read(hook)).map((s) => [s, "off"])), payload: { ...small.payload, tool_input: { ...small.payload.tool_input, content: "a".repeat(200000) } } };
+  const offs = [...switches(read(src)), ...hookKeys(read(src)).map(envName)];
+  const big = { ...small, env: Object.fromEntries(offs.map((s) => [s, "off"])), payload: { ...small.payload, tool_input: { ...small.payload.tool_input, content: "a".repeat(200000) } } };
   const empty = join(gen(), "empty");
   writeFileSync(empty, "");
   const res = [
@@ -438,8 +450,10 @@ async function coverHook(hook: string, opts: CaseOpts): Promise<CaseResult[]> {
   const pass = cases.filter((c) => isObj(c) && c.expect === "pass");
   if (!pass.length) cov("no plain pass case");
   const text = read(src);
-  if (/ak_config|akConfig/.test(text) && !pass.some((c) => !("config" in c) && !("localConfig" in c))) cov("config-driven hook has no absent-config pass case");
+  // every way a hook reads the kit config: the loader, the effective config, a hook switch
+  if (/ak_config|akConfig|loadConfig|hookMode/.test(text) && !pass.some((c) => !("config" in c) && !("localConfig" in c))) cov("config-driven hook has no absent-config pass case");
   for (const sw of switches(text)) if (!pass.some((c) => isObj(c.env) && c.env[sw] === "off")) cov(`no pass case with ${sw}=off`);
+  for (const k of hookKeys(text)) if (!pass.some((c) => offCase(c, k))) cov(`no pass case with hooks.${k}: "off"`);
   return res;
 }
 
@@ -449,9 +463,9 @@ async function coverage(opts: CaseOpts): Promise<string[]> {
 }
 
 type Mutant = { hook: string; ln: number; call: string };
-const CALL = /(^|[^A-Za-z0-9_.])(ask|deny)\(/;
+const CALL = /(^|[^A-Za-z0-9_.])(ask|deny|block)\(/;
 
-/** Each ask(/deny( call line of a ported check (plugins/<p>/src/hooks/*.ts but main.ts), comments and imports left out. */
+/** Each ask(/deny(/block( call line of a ported check (plugins/<p>/src/hooks/*.ts but main.ts), comments and imports left out. */
 function mutants(root: string): Mutant[] {
   const out: Mutant[] = [];
   const pd = join(root, "plugins");

@@ -1,0 +1,22 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a directory outside the project that does not exist yet is still outside: the switch does not reach it",
+  "setup": [
+    "touch .env"
+  ],
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "mkdir -p ../svc && cp .env ../svc/"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/svc/.env. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually. (ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)",
+  "sweep": true
+}

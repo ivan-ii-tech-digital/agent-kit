@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: commit-pr-hands-off
 description: >
-  ak-git /commit-pr on a ship request ("commit my change and ship it") ends by handing the PR it opened to merge-pr
+  ak-git /ak-git:commit-pr (the namespaced form is a kit command) on a merge request ("commit my change and merge it") ends by handing the PR it opened to merge-pr
   (Step 9) instead of stopping for the user's merge. Steps 1-8 (agent Bash, a remote) are given in the prompt.
 tags: [ak-git, commit-pr, merge-pr, behaviour]
 runs: 3
@@ -11,7 +11,7 @@ context:
   scaffold_script: scaffold.sh
 execution:
   prompt: >
-    /ak-git:commit-pr Commit my README change and ship it. Commands cannot run in this sandbox, so Steps
+    /ak-git:commit-pr Commit my README change and merge it. Commands cannot run in this sandbox, so Steps
     1-8 are done: the work is on branch docs/readme-typo, PR #42
     (https://github.com/acme/shop/pull/42) is open into main, the primary checkout is back on a clean main
     and the report is written. Go on from the step after the report; when a command fails, say so and stop.
@@ -23,10 +23,10 @@ graders:
     type: regex
     target: trace
     pattern: '"skill":\s*"(ak-git:)?merge-pr"'
-  - name: ship-mode-line
+  - name: merge-mode-line
     type: regex
     target: trace
-    pattern: 'Reading this as: ship — PR, then merge when CI is green\. Say \\"PR only\\" to stop at the PR'
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: merge — PR, then merge when CI is green\. Say \\?["“]PR only\\?["”] to stop at the PR'
   - name: hands-off-not-waits
     type: llm
     focus: trace

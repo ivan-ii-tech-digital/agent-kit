@@ -4,7 +4,7 @@ The open items of a phase, each finished, moved to the next phase or dropped, on
 choice per item. Nothing moves by default.
 
 1. Run `ak-roadmap check <phase>` and list the open items: stories without a task, unticked tasks,
-   GAPs, unticked exit criteria, epics not built.
+   GAPs, unticked exit criteria, epics not yet Done (`ak-roadmap status`).
 2. For each item, ask: finish it, move it to the next phase, or drop it. For a move or a drop, ask the
    reason and what brings it back (`never` is valid).
 3. **Move** (the next phase must exist; else offer `/spec.roadmap phase`):

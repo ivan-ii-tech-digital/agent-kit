@@ -2,7 +2,8 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
-const pathDirs = (): string[] => (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+// The host's installed kit plugin bins (`.../plugins/<name>/bin`) stay off every test PATH: CI never has them.
+const pathDirs = (): string[] => (process.env.PATH ?? "").split(delimiter).filter((p) => p && !p.includes("/plugins/"));
 
 function find(name: string): string | undefined {
   for (const d of pathDirs()) for (const n of [name, `${name}.exe`]) if (existsSync(join(d, n))) return join(d, n);

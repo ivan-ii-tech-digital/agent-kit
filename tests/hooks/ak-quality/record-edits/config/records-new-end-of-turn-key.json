@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/record-edits.ts",
+  "config": {
+    "qualityGates": {
+      "endOfTurn": [
+        {
+          "name": "f",
+          "run": "echo boom; exit 1"
+        }
+      ]
+    }
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/a.ts"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "writes": [
+    "agent-kit-edited-fixture.txt"
+  ]
+}

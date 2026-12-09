@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "config": {
+    "hooks": {
+      "unattendedMerge": "on"
+    }
+  },
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "bash -c 'g''h pr merge 12 --squash --body x'"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "An unattended run never merges a PR or MR",
+  "sweep": true
+}

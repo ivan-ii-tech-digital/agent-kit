@@ -2,7 +2,7 @@
   "workflow": "spec-from-code",
   "teamFile": "{{ROOT}}/plugins/ak-spec/teams/spec-from-code/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": null,
   "phases": [
     1,

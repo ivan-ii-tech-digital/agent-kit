@@ -139,7 +139,21 @@ export function checkShaPins(root: string): { out: string[]; bad: number } {
       ls.forEach((l, i) => { if (/^[\s-]*uses:\s*["']?actions\/cache(\/[a-z]+)?@/.test(l)) fail(`${f}:${i + 1}: pull_request_target workflow must not use actions/cache (a PR can poison the base cache)`); });
     }
   }
-  out.push(`check-sha-pins: ${bad} failure(s) (${n} external marketplace source(s), ${npx} npx package(s), ${uses} action use(s))`);
+  // Shipped GitLab templates: every image pinned by digest, its tag kept as a comment (one line: a map-form image fails).
+  let images = 0;
+  for (const p of glob(join(root, "plugins"))) {
+    for (const ext of [".yml", ".yaml"]) {
+      for (const x of glob(join(root, "plugins", p, "templates/gitlab"), ext)) {
+        const f = `plugins/${p}/templates/gitlab/${x}`;
+        lines(readText(join(root, f))).forEach((l, i) => {
+          if (!/^[ \t-]*image:/.test(l)) return;
+          images++;
+          if (!/^[ \t-]*image:\s*["']?[^"'\s#]+@sha256:[0-9a-f]{64}["']?\s+#\s*\S/.test(l)) fail(`${f}:${i + 1}: image must pin @sha256:<64 hex> on one line with its tag as a '# <tag>' comment`);
+        });
+      }
+    }
+  }
+  out.push(`check-sha-pins: ${bad} failure(s) (${n} external marketplace source(s), ${npx} npx package(s), ${uses} action use(s), ${images} GitLab image(s))`);
   return { out, bad };
 }
 

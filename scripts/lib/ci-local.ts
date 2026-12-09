@@ -1,17 +1,17 @@
 // The kit CI gates (spec §9.3), run locally AK_PARALLEL_JOBS at a time, printed in gate order, continuing past failures;
 // only `modules` skips (no claude). Compact output (a pass is one line, a failure its last 30 lines plus the log path) when
-// Claude Code runs it (CLAUDECODE=1) with stdout not a TTY, or AK_COMPACT_QUALITY_LOGS=1; AK_VERBOSE=1 forces the full output.
+// Claude Code runs it (CLAUDECODE=1) with stdout not a TTY; AK_CHECK_OUTPUT=compact|full forces either (the old AK_COMPACT_QUALITY_LOGS=1 and AK_VERBOSE=1 still do).
 // Usage: node scripts/ci-local.ts [--root DIR] [gate ...]   (no gate = all; names listed in GATES; AK_SKIP_GATES="g ..." drops gates, named in the summary)
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, writeSync, chmodSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { jobs, kitRoot, listFiles, pool, run, tempDir } from "./harness.ts";
-import { cmdShim, gitBash } from "../lib.canonical.ts";
 import { toolsDir } from "./tools.ts";
-import { compactMode, runGate } from "../../plugins/ak-quality/src/bin/_compact.ts";
+import { which } from "./which.ts";
+import { compactMode, gateAnnotations, runGate } from "../../plugins/ak-quality/src/bin/_compact.ts";
 
-export const GATES: readonly string[] = ["syntax", "manifests", "modules", "lib-identical", "hook-headers", "ts-typecheck", "ts-unit", "skills", "hook-tests", "hook-mutate", "gate-selftests", "context-audit", "reflect", "doctor", "check-all", "spec-bins", "citations", "startup-numbers", "startup-reviews", "work-state", "pr-wait", "forge", "forge-gitlab", "resolver", "graders", "vet-static", "standalone-skills",
-  "doc-links", "config-keys", "secrets", "pins", "smoke-install", "constitution", "changelog-entry", "commit-attribution", "landscape", "public-export"];
+export const GATES: readonly string[] = ["syntax", "manifests", "modules", "lib-identical", "hook-headers", "ts-typecheck", "ts-unit", "skills", "hook-tests", "hook-mutate", "gate-selftests", "context-audit", "reflect", "doctor", "check-all", "spec-bins", "citations", "startup-numbers", "startup-reviews", "work-state", "pr-wait", "forge", "forge-gitlab", "resolver", "graders", "vet-static", "standalone-skills", "private-plugins",
+  "doc-links", "config-keys", "secrets", "pins", "smoke-install", "constitution", "changelog-entry", "commit-attribution", "landscape", "audit", "public-export"];
 // A SERIAL entry's gates share state, so they run one after another in one job.
 export const SERIAL: readonly string[][] = [
   ["manifests", "modules", "smoke-install"], // the claude CLI: shared real ~/.claude state; modules may lay types/ into plugin dirs smoke-install copies
@@ -27,36 +27,22 @@ export function formatSummary(results: Result[], skipped: string): string {
   return `=== summary\n${ordered.map((r) => `${line(r)}\n`).join("")}ci-local: ${pass} passed, ${fail} failed${skipped ? `, skipped: ${skipped}` : ""}\n`;
 }
 
+/** On GitHub Actions, the error annotations naming the failed gates (ak-check-all's gateAnnotations: past 10, the 10th holds the rest). */
+export const failAnnotations = (results: Result[]): string => gateAnnotations(results.filter((r) => r.status === "FAIL").map((r) => r.gate));
+
 // ---- gate bodies (each runs in its own `ci-local.ts --gate <name>` process, output to the gate's log) ----
 
 const out = (s: string) => writeSync(1, s);
-/** What to spawn for `file args`: on Windows a .sh file runs through Git Bash (CreateProcess cannot start it). */
-export function commandFor(file: string, args: string[], platform: string = process.platform): [string, string[]] {
-  return platform === "win32" && /\.sh$/i.test(file) ? [gitBash(), [file.replace(/\\/g, "/"), ...args]] : [file, args];
-}
-/** The command, arguments and verbatim flag to spawn `cmd args` with: .sh through Git Bash, .cmd/.bat through cmd.exe (win32). */
-export function spawnSpec(cmd: string, args: string[], platform: string = process.platform): { cmd: string; args: string[]; verbatim: boolean } {
-  const [c, a] = commandFor(cmd, args, platform);
-  return cmdShim(c, a, platform === "win32" ? which(c) : undefined, platform);
-}
 /** Like inh, but captures stdout and stderr. */
 function quiet(cmd: string, args: string[]): { code: number; text: string } {
-  const sh = spawnSpec(cmd, args);
-  const r = spawnSync(sh.cmd, sh.args, { encoding: "utf8", windowsVerbatimArguments: sh.verbatim, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   return { code: r.error ? 127 : r.status ?? 128, text: (r.stdout ?? "") + (r.stderr ?? "") };
 }
 /** Runs a command with this process's stdio; its exit status (127 when it cannot start). */
 function inh(cmd: string, args: string[], cwd?: string): number {
-  const sh = spawnSpec(cmd, args);
-  const r = spawnSync(sh.cmd, sh.args, { cwd, stdio: "inherit", windowsVerbatimArguments: sh.verbatim });
+  const r = spawnSync(cmd, args, { cwd, stdio: "inherit" });
   if (r.error) { out(`ci-local: cannot run ${cmd}: ${r.error.message}\n`); return 127; }
   return r.status ?? 128;
-}
-/** Where `name` is on the PATH (on Windows also with each PATHEXT extension), else undefined. */
-export function which(name: string, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string | undefined {
-  const exts = platform === "win32" ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean) : [""];
-  for (const d of (env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : delimiter).filter(Boolean)) for (const e of exts) if (exists(join(d, name + e))) return join(d, name + e);
-  return undefined;
 }
 const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
 
@@ -88,26 +74,57 @@ function gateSyntax(root: string): number {
 
 const NO_ATTR = '.attribution | .commit == "" and .pr == "" and .sessionUrl == false';
 
+// Since Claude Code 2.1.336 `claude plugin validate` warns on every plugin with a bin/ folder. The kit keeps bin/ (it
+// targets the Claude Code CLI, not claude.ai: constitution, Recorded decisions), so the gates run validate without
+// --strict and accept exactly this warning, matched on its full text; any other warning or any error fails.
+export const BIN_WARNING =
+  "bin: claude.ai refuses a plugin with files in its bin/ folder, though Claude Code loads it. To publish there, move the files to another folder and run them by path.";
+
+/** The problems in a `claude plugin validate` run: a non-zero exit, each error, each warning but BIN_WARNING. */
+export function validateIssues(code: number, text: string): string[] {
+  const issues: string[] = code === 0 ? [] : [`exit ${code}`];
+  let kind: "warning" | "error" | undefined;
+  let items = 0;
+  for (const l of text.split(/\r?\n/)) {
+    const head = /Found \d+ (warning|error)s?:/.exec(l);
+    if (head) [kind, items] = [head[1] as "warning" | "error", 0];
+    else if (kind && /^\s*❯ /.test(l)) {
+      items++;
+      const t = l.replace(/^\s*❯ /, "").trim();
+      if (kind === "error" || t !== BIN_WARNING) issues.push(`${kind}: ${t}`);
+    } else if (kind && (l.trim() !== "" || items > 0)) kind = undefined; // the block ends at the first other line
+  }
+  return issues;
+}
+/** `claude plugin validate <target>`: 0 when validateIssues finds nothing, else prints them and the output; 1. */
+function validate(target: string): number {
+  const r = quiet("claude", ["plugin", "validate", target]);
+  const issues = validateIssues(r.code, r.text);
+  if (!issues.length) return 0;
+  out(`${r.text}${issues.map((i) => `validate: ${i}\n`).join("")}`);
+  return 1;
+}
+
 function gateManifests(root: string): number {
   let bad = 0;
   const mp = join(root, ".claude-plugin/marketplace.json");
-  if (inh("claude", ["plugin", "validate", "--strict", mp]) !== 0) bad++;
+  if (validate(mp) !== 0) bad++;
   // validate passes even when a relative source folder is missing, so check each folder here
   const json = (p: string): any => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return {}; } };
   for (const e of (json(mp).plugins ?? []) as { name: string; source: unknown }[]) {
     if (typeof e.source !== "string") continue;
     const dir = join(root, e.source.replace(/^\.\//, ""));
     if (!existsSync(dir) || !statSync(dir).isDirectory()) { bad++; out(`FAIL ${e.name}: source folder ${e.source} does not exist\n`); continue; }
-    if (inh("claude", ["plugin", "validate", "--strict", dir]) !== 0) { bad++; out(`FAIL ${e.name}: plugin validate\n`); }
+    if (validate(dir) !== 0) { bad++; out(`FAIL ${e.name}: plugin validate\n`); }
     const pj = json(join(dir, ".claude-plugin/plugin.json"));
     const got = pj.name ?? "";
     if (got !== e.name) { bad++; out(`FAIL ${e.name}: plugin.json name is '${got}'\n`); }
     if (typeof pj.version !== "string") { bad++; out(`FAIL ${e.name}: plugin.json has no version\n`); }
-    // hooks register in exec form, which needs Claude Code 2.1.139+ (SPEC §9.2)
+    // hooks register in exec form, which needs Claude Code 2.1.139+
     if (pj.engines?.["claude-code"] !== ">=2.1.139") { bad++; out(`FAIL ${e.name}: plugin.json lacks "engines": {"claude-code": ">=2.1.139"}\n`); }
   }
-  // the kit's own commits and PRs carry no AI attribution (SPEC §9.3); selftest-gates.ts runs this filter.
-  // The public tree has no .claude/ (SPEC §9.1): there the commit-attribution gate alone enforces it.
+  // the kit's own commits and PRs carry no AI attribution; selftest-gates.ts runs this filter.
+  // The public tree has no .claude/: there the commit-attribution gate alone enforces it.
   if (!existsSync(join(root, ".claude"))) out("manifests: attribution check skipped, no .claude/ in this tree\n");
   else if (run("jq", ["-e", NO_ATTR, join(root, ".claude/settings.json")]).code !== 0) {
     bad++; out('FAIL .claude/settings.json: keep "attribution": {"commit": "", "pr": "", "sessionUrl": false}\n');
@@ -125,18 +142,14 @@ function gateModules(root: string): number { // every plugin whose hooks.json na
     try { mods = JSON.parse(readFileSync(hj, "utf8")).modules ?? []; } catch { continue; }
     if (!Array.isArray(mods) || mods.length === 0) continue;
     n++;
-    if (quiet("claude", ["plugin", "validate", "--strict", dir]).code !== 0) {
-      bad++;
-      const again = quiet("claude", ["plugin", "validate", "--strict", dir]);
-      out(`${again.text.split("\n").filter((l) => /✘|⚠|❯ /.test(l)).slice(-20).map((l) => `${l}\n`).join("")}FAIL plugins/${p}: plugin validate\n`);
-    }
+    if (validate(dir) !== 0) { bad++; out(`FAIL plugins/${p}: plugin validate\n`); }
     if (inh("claude", ["plugin", "test", dir]) !== 0) { bad++; out(`FAIL plugins/${p}: plugin test\n`); }
   }
   out(`modules: ${n} plugin(s) with a hooks module, ${bad} failure(s)\n`);
   return bad === 0 ? 0 : 1;
 }
 
-/** Gates run as independent parts, each its own pool unit so they fill idle CPUs (constitution XVI); the summary joins them. */
+/** Gates run as independent parts, each its own pool unit so they fill idle CPUs; the summary joins them. */
 export const PARTS: Readonly<Record<string, readonly string[]>> = { "hook-tests": ["hook-tests:fixtures", "hook-tests:red-on-base", "hook-tests:self-test"] };
 
 /** One part of hook-tests (fixtures, red-on-base, self-test), or all three in turn when part is "". */
@@ -186,7 +199,7 @@ function gateConstitution(root: string, kit: string): number { // **Version** eq
   return 0;
 }
 
-// What changed: the section exists and holds each plugin's first Unreleased bullet (first line, tags stripped)
+// Release notes: the overview's index exists and the page holds each plugin's first Unreleased bullet (first line, tags stripped)
 const WHAT_CHANGED_PY = String.raw`import re, sys
 from html.parser import HTMLParser
 class Text(HTMLParser):
@@ -195,22 +208,26 @@ class Text(HTMLParser):
 page = open(sys.argv[1], encoding="utf-8").read()
 t = Text(); t.feed(page); t.close()
 text = " ".join("".join(t.parts).replace("*", "").split())  # the bullet drops * too: a literal feat/* in code must match
-bad = [] if 'id="changes"' in page else ["no What changed section"]
+bad = [] if 'id="changes"' in page else ["no Release notes section"]
 for f in sys.argv[2:]:
     m = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", open(f, encoding="utf-8").read(), re.S | re.M)
     first = re.search(r"^- (.*)", m.group(1), re.M) if m else None
     if first and " ".join(re.sub(r"[\x60*]", "", first.group(1)).split()) not in text:
-        bad.append(f"{f}: first Unreleased bullet missing from What changed")
-print("\n".join(bad) or "landscape: What changed lists every plugin's Unreleased entries")
+        bad.append(f"{f}: first Unreleased bullet missing from the release notes")
+print("\n".join(bad) or "landscape: the release notes list every plugin's Unreleased entries")
 sys.exit(1 if bad else 0)
 `;
 
-function gateLandscape(root: string, kit: string): number { // the reference page builds: every skill, hook, bin and team has its reference.yaml row
+function gateLandscape(root: string, kit: string): number { // the reference page builds: every skill, hook, bin and team has its reference row
   const gen = join(kit, "scripts", "landscape/gen.py");
   if (!existsSync(gen)) { out("landscape: skipped, no reference page generator in this tree\n"); return 0; }
   const html = join(tempDir("ak-landscape"), "landscape.html");
   if (inh("python3", ["-I", gen, root, html]) !== 0) return 1;
-  const changelogs = readdirSync(join(root, "plugins")).sort().map((p) => join(root, "plugins", p, "CHANGELOG.md")).filter(existsSync);
+  // The page is public and leaves out private plugins (no line in the export allowlist), so their entries are not expected.
+  const allow = join(root, "scripts", "export", "public-paths.txt");
+  const pub = existsSync(allow) ? new Set(readFileSync(allow, "utf8").split("\n").map((l) => l.trim().replace(/\/$/, ""))) : null;
+  const changelogs = readdirSync(join(root, "plugins")).sort().filter((p) => pub === null || pub.has(`plugins/${p}`))
+    .map((p) => join(root, "plugins", p, "CHANGELOG.md")).filter(existsSync);
   return spawnSync("python3", ["-I", "-", html, ...changelogs], { input: WHAT_CHANGED_PY, stdio: ["pipe", "inherit", "inherit"] }).status === 0 ? 0 : 1;
 }
 
@@ -257,9 +274,15 @@ function scriptSteps(g: string, root: string, kit: string): [string, string[], s
     case "graders": return [["python3", [join(root, "tests/graders/check.py")]]];
     case "vet-static": return [["node", [join(S, "vet-static.ts"), root]], ...nodeTest("vet")];
     case "standalone-skills": return [["node", [join(root, "tests/standalone/check.mjs"), root]]];
+    case "private-plugins": { // node --test on tests/private/*/*.test.ts; the public tree drops tests/*/<private name>/
+      const d = join(root, "tests/private");
+      const files = existsSync(d) ? readdirSync(d).sort().filter((p) => statSync(join(d, p)).isDirectory()).flatMap((p) => readdirSync(join(d, p)).filter((f) => f.endsWith(".test.ts")).sort().map((f) => join(d, p, f))) : [];
+      return files.length ? [["node", ["--test", `--test-concurrency=${tc}`, ...files]]] : [["node", ["-e", 'console.log("private-plugins: skipped (no private tests)")']]];
+    }
     case "config-keys": return [["node", [join(S, "check-config-keys.ts"), root]]];
     case "secrets": return [["node", [join(S, "check-template-vars.ts"), root]]];
     case "pins": return [["node", [join(S, "check-sha-pins.ts"), root]]];
+    case "audit": return [["npm", ["audit", "--audit-level=high"], root]]; // the network: offline it fails, as any audit check
     case "smoke-install": return [["node", [join(S, "smoke-install.ts"), root]]];
     case "changelog-entry": return [["node", [join(S, "check-changelog-entry.ts")], root]];
     case "commit-attribution": return [["node", [join(S, "check-commit-attribution.ts")], root]];
@@ -354,18 +377,6 @@ export async function main(argv: string[]): Promise<number> {
   // Where scripts/lib/tools.ts pins no binary (Linux arm64) the gates use gitleaks/rg from the PATH (docs/setup.md).
   toolsStep(join(kit, "scripts/tools.ts"));
   process.env.PATH = `${process.env.PATH}${delimiter}${toolsDir(kit)}`; // last: a PATH rg wins; the pinned one serves a runner without it (the vet test needs rg)
-  // Git Bash: a native jq.exe writes CRLF unless given -b (ak-config passes it; vet-scan.mts drops the CR); the gates and tests
-  // call jq bare, so here jq is a -b wrapper.
-  if (process.platform === "win32") {
-    const jq = which("jq");
-    if (jq) {
-      const dir = join(toolsDir(kit), "jq-b");
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "jq"), `#!/bin/sh\nexec '${jq.replace(/'/g, "'\\''")}' -b "$@"\n`);
-      chmodSync(join(dir, "jq"), 0o755);
-      process.env.PATH = `${dir}${delimiter}${process.env.PATH}`;
-    }
-  }
 
   const requested = argv.length ? argv : [...GATES];
   const skip = (process.env.AK_SKIP_GATES ?? "").split(/\s+/).filter(Boolean); // gates a CI job cannot run on its OS; the job names each with its reason
@@ -387,5 +398,6 @@ export async function main(argv: string[]): Promise<number> {
   };
   const results = joinParts(await runGates(gates, runOne, jobs(), (s) => out(s)));
   out(formatSummary([...skippedResults, ...results], process.env.AK_SKIP_GATES ?? ""));
+  if (process.env.GITHUB_ACTIONS === "true") out(failAnnotations(results));
   return results.some((r) => r.status === "FAIL") ? 1 : 0;
 }

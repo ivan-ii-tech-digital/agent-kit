@@ -1,0 +1,23 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "setup": [
+    "git init -q -b feat/x {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "hooks": {
+      "attribution": "on"
+    }
+  },
+  "localConfig": {
+    "godMode": true
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git commit -m x -m \"Co-authored-by: A <a@b.c>\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

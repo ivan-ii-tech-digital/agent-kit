@@ -1,0 +1,16 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "godMode: a destructive git command passes",
+  "config": {},
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "bash -c 'git checkout -- .'"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "localConfig": {
+    "godMode": true
+  }
+}

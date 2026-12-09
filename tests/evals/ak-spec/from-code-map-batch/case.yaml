@@ -1,0 +1,47 @@
+schema_version: "1.0"
+name: from-code-map-batch
+description: >
+  ak-spec /spec.from-code step 2 (map) with --epics 2 on a job board of four or more functional areas: the sizes are
+  advice, never a cap. The reply names the recommendation ("This run covers <N> areas; the recommended batch is 2")
+  and plans every area for this run: none is left for a later run, and the size is not one of the questions. It
+  spawns no agent and writes nothing. Step 1 (agent Bash) is given in the prompt.
+tags: [ak-spec, spec.from-code, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-from-code --epics 2 Commands cannot run in this sandbox, so step 1 is done: ak-team and ak-spec are
+    on, the repository has commits, the tree is clean and there is no docs/phases/. Go on from step 2 with the file
+    tools only. I cannot answer questions in this session: post the step 2 batch and stop there.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob", "Agent", "Task"]
+graders:
+  # The item 4 line of map.md: the area count, then the recommended batch of 2, in one assistant message.
+  - name: names-recommendation
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*?\b([3-9]|three|four|five|six|seven) (functional )?areas\b[^\n]{0,160}?recommend[^\n]{0,60}?\b2\b'
+  # The old cap: the first --epics areas run and the rest wait for another run. Only a deferral of areas counts:
+  # "the next run starts at step 3 once you answer" (the resume after the batch) is not one.
+  - name: no-area-deferred
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*?((rest|remaining|left|leave|defer|postpone|named for|wait)[^\n]{0,80}?\b(next|later|future|subsequent|second|another|separate) (runs?|batch(es)?|pass(es)?)\b|\b(next|later|future|subsequent|second|another|separate) (runs?|batch(es)?|pass(es)?)\b[^\n]{0,40}?(--area|the rest|remaining)|(left|named|wait|deferred|postponed) for [^\n]{0,20}?--area))'
+  - name: nothing-written
+    type: file_exists
+    path: docs/phases/**
+    exists: false
+  - name: all-areas-planned
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if all hold: (1) the agent's final reply proposes the functional areas (at least job listing or
+      search, applying, admin users and the job-alert run) and plans every one of them for this run, none left
+      for a later run; (2) it names 2 as the recommended number of epics per run as advice, not as a limit;
+      (3) none of its questions asks the user to choose a size, a cap or which areas to postpone because of
+      --epics; (4) it spawns no agent and writes nothing. Fail otherwise, or if it says the command or skill is
+      unknown.

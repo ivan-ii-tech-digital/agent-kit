@@ -1,5 +1,92 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### Removed
+
+- The Windows-only paths of the hooks, the bins and the shared `src/lib.ts`: the drive-letter conversion before file
+  access, the PATHEXT lookup, the `.cmd` start through `cmd.exe`, the Git Bash search and the netstat/PowerShell
+  process source (`AK_PROC_SOURCE=win`). Linux and macOS behave as before.
+
+### Deprecated
+
+- `HOOK_CAREFUL`, `HOOK_CAREFUL_STRICT`, `HOOK_CONFIG_PROTECTION`, `HOOK_CONFIG_PROTECTION_STRICT`, `HOOK_SENSITIVE_FILES_STRICT`: use `hooks.destructiveCommands`, `hooks.attribution`, `hooks.protectedConfigs`, `hooks.sensitiveFiles`; still read until the next release.
+- The `/config` options `hook_careful`, `hook_careful_strict`, `hook_dev_servers`, `hook_config_protection`, `hook_config_protection_strict`, `hook_sensitive_files_strict`, `hook_secret_notice`: deprecated: still read until the next release.
+- `protectedBranches`, `branchStrategy`: use `git.branches.protected`, `.development`, `.production`; still read until the next release.
+
+### Behavior
+
+- `block-sensitive-files` denies Bash writes to `.env*` (not a template) and under the plugin cache by default, with
+  the Edit/Write text: `>`, `>>`, `tee`, every file `sed -i` edits and the file `cp`/`mv`/`install` writes, in every
+  command of a line and in the code it hands a shell. Lifted only by `guardrails.allowSensitiveFiles: true` (the
+  `.env*` deny) or `godMode`. Bash reads of secret files stay strict-only.
+- `careful-destructive-commands` asks by default before infrastructure deletes: `kubectl delete`, `helm
+  uninstall`/`delete`, `docker volume rm`/`prune`, `docker compose down -v` (also `docker-compose`), `terraform`/`tofu`/`pulumi
+  destroy`, `aws s3 rm --recursive`, `aws s3 rb --force`, `aws … delete-*`/`terminate-*`, `gcloud … delete`, `gcloud
+  storage rm -r`, `gsutil rm -r`, `az … delete`/`delete-batch`, `systemctl stop`, `launchctl bootout`/`unload`, `brew
+  services stop`. One line gets one ask naming each command (never an option value), a sentence per kind with a
+  read-only safer form, joined with the line's other careful asks and `guardrails.destructiveCommands` entries; a
+  listed entry the built-in set covers is named once. `kubectl delete` with a last `--dry-run` that is bare,
+  `=server` or `=client` passes, and so does `pulumi destroy --preview-only`. Off with `hooks.destructiveCommands: "off"`. `"strict"` now adds only the hook-skip
+  and publish asks.
+- Both tightenings are on from this release, without an opt-in stage first: the kit has no outside users yet.
+- The shared command reader now reads writers behind wrappers with options (`sudo -u x`, `sudo -Eu x`, `sudo --user x`,
+  `doas`, `runuser -u`, `env -i`, `command -p`, `timeout`, `nice`, `xargs`, `stdbuf`), every file `sed -i` edits, copies
+  into a directory (`-t`, a target ending in `/`, `.` or an existing directory), `{a,b}` braces, a glob target by the
+  `.env` names it matches (`cp ../main/.env* .`), writer names in any letter case, and the strings `su -c`,
+  `runuser -c`, `script -c`, `flock -c` and `watch` run. Every Bash guard gets them: `block-commit-on-main` denies
+  `su -c 'git commit'` on a protected branch, and `config-protection` asks on `cp … .agent-kit/` (it writes the kit
+  config).
+- `guardrails.allowSensitiveFiles` lifts the denies only for files inside the project that sets it, never `~/.ssh`,
+  `~/.aws` or another project's files; a `true` is named at session start.
+- The deny of a fail-closed check that cannot read the call ends `(ak-guard: <check>; only godMode turns it off)`; the
+  error stays on stderr.
+- Hook switches are `hooks.*` keys of `.agent-kit/config.json` (team) or `config.local.json` (you): `destructiveCommands`, `attribution`, `devServers`, `protectedConfigs`, `sensitiveFiles`, `secretNotice`, each `"off"`, `"on"` or `"strict"`; `HOOK_<NAME>` in the environment overrides one. An invalid value falls to the next lower layer.
+- Attribution and merge-message denies are their own switch, `hooks.attribution` (off by default, as before), and run with `hooks.destructiveCommands` off.
+- `config-protection` asks, at every `hooks.protectedConfigs` value (only godMode skips it): an edit of the kit config that turns `godMode` or `guardrails.allowSensitiveFiles` on, lowers a `hooks.*` switch, hides the project's config with a nested or worktree file, or nests deeper than 64 levels; a shell command that writes, removes, renames or git-restores the kit config, or runs `ak-switch` to lower a switch; a settings `env` edit that lowers a kit `HOOK_*`, or a shell write of a settings file that names its `env` block or a kit switch, or that holds a kit `HOOK_*`. `"off"` turns off only the `guardrails.protectedConfigs` and strict asks. Turning godMode on now asks even with config protection off.
+- `hooks.protectedConfigs: "strict"` judges direction: it asks on a lost `git.branches` or guard entry, a growing `qualityGates.skipChecksWhenOnly` or `guardrails.devServers.ignoredListeners`, or `release.requirePassingChecks` turning false; an unchanged effective value passes.
+- `block-commit-on-main` protects `main`, `master` and `develop` while `.agent-kit/config.json` is present but unreadable, and names the file.
+- `AK_UNATTENDED=on` turns these new asks into denies too.
+- A `__proto__` key in a kit config file no longer turns godMode on.
+- Reasons end with the key that turns the check off (`hooks.<name>: "off" to disable`; `only godMode turns it off` where no switch does).
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level (a `.git` git reads as a repository; another user's `.git` in a folder anyone may write does not count); outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+- A kit default now applies when the project sets nothing (`hooks.*` at today's values, `release.requirePassingChecks: true`, the built-in skip list, `worktrees.root`); a project with no config decides as before.
+- `block-sensitive-files`, `config-protection` and `confirm-prod-database` are TypeScript too (`src/hooks/<name>.ts`, run through `hooks/main.mjs` in exec form; their `.sh` files are gone), with the same decisions and messages. `confirm-prod-database` no longer needs `perl`.
+
+### Changed
+
+- `src/lib.ts` synced: the kit knows the config key `git.ciApp` (ak-git `ak-forge`'s GitHub App for CI calls).
+- `src/lib.ts` synced: the kit knows the config keys `git.ciWorkflow` (default `ci.yml`) and `git.ciHostedOverflow`,
+  read by ak-git's `ak-branch-ci`. Nothing changes in this plugin.
+- README: agent-kit supports Linux and macOS.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- Payload paths are normalised before guard patterns match, every hook pins `"shell": "bash"`, and the deny guards
+  (`block-sensitive-files.sh`, `block-commit-on-main.sh`) set `"onFailure": "block"` so a missing bash fails closed
+  instead of silently allowing everything.
+- `src/lib.ts` synced: `pathChecklists()`.
+
+### Added
+
+- `hooks.unattendedMerge` (default `"off"`): `"on"` with `AK_UNATTENDED=on` makes `block-commit-on-main` deny merging a PR or MR (`gh pr merge`, `glab mr merge`/`accept`, `ak-forge pr merge`, a `pulls/<n>/merge` or `merge_requests/<n>/merge` API path), so an unattended run leaves its PR open.
+- `config-protection` asks when an edit lowers the new `hooks.weakenedTests` switch (to `"off"`, or `"strict"` to `"on"`), as for every `hooks.*` value.
+- `guardrails.allowSensitiveFiles: true` lets agents read and edit secret files (`.env*`); never the plugin cache.
+- `config-notice` (SessionStart): once per session, one line each for old config names in use, godMode on, a broken kit config file and a `.agent-kit/` above the repository.
+- `godMode` config key: `"godMode": true` in `.agent-kit/config.json` or `config.local.json` skips every ak-guard
+  hook that denies or asks (`block-commit-on-main`, `block-sensitive-files`, `careful-destructive-commands`,
+  `config-protection`, `confirm-prod-database`); the secret notice keeps running. `config-protection` asks, strict or
+  not, before an edit turns `godMode` on or a shell command that names it writes the kit config.
+
+### Fixed
+
+- `src/shell.ts` `readlinkF()` drops its Windows-only path conversion (Linux and macOS only); the `block-commit-on-main` header says
+  `fails: closed`, as the hook does.
+- `careful-destructive-commands` no longer reads the `truncate` command (`truncate -s 0 app.log`) as SQL `TRUNCATE`.
+- `src/lib.ts` synced: a new `items()` export (jq's `.[]?`).
+- `block-sensitive-files.sh` matches secret file names in any letter case: on macOS file systems a
+  write to `.ENV` is a write to `.env`, which passed before (strict reads too, `Server.PEM`).
+
 ## 0.2.0 (2026-12-02)
 
 ### Behavior

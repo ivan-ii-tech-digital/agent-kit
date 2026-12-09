@@ -4,14 +4,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Payload } from "../toy.ts";
+import { block, type Payload } from "../toy.ts";
 
 export default function toyStop(p: Payload): void {
   if (process.env.HOOK_TOY_STOP === "off") return;
   const flag = join(tmpdir(), `toy-stop-${typeof p.session_id === "string" ? p.session_id : "none"}`);
   if (!existsSync(flag)) return;
   const v = readFileSync(flag, "utf8");
-  if (v === "json") process.stdout.write(`${JSON.stringify({ decision: "block", reason: "toy: gate failed (json)" })}\n`);
+  if (v === "json") return block("toy: gate failed (json)");
   else if (v === "exit2") {
     process.stderr.write("toy: gate failed (exit 2)\n");
     process.exit(2);

@@ -1,7 +1,7 @@
 // ak-quality hook check stop-quality-gate (hooks/main.mjs Stop|SessionStart|SubagentStop stop-quality-gate)
 // event: Stop|SubagentStop|SessionStart matcher: none|startup|clear|resume decisions: block|pass fails: open
-// writes: ${TMPDIR}/agent-kit-{edited,stop}-<session>[-agent-<agent>] network: none switch: HOOK_STOP_QUALITY_GATE=off HOOK_STOP_QUALITY_GATE_STRICT=on
-// Edited roots need a passing ak-check-all --stop stamp for their current files (qualityGates.stop + formatCheck); devServers.ports enables the stray-listener check (only listeners this session started block), allowedProcessPatterns exempts matching commands; another worktree locked by its agent waits until that agent finished.
+// writes: ${TMPDIR}/agent-kit-{edited,stop}-<session>[-agent-<agent>] network: none switch: hooks.endOfTurnChecks hooks.defectExcuses
+// Edited roots need a passing ak-check-all --stop stamp for their current files (qualityGates.endOfTurn + formatCheck); devServers.ports enables the stray-listener check (only listeners this session started block), ignoredListeners exempts matching commands; hooks.defectExcuses blocks once on a found defect set aside; another worktree locked by its agent waits until that agent finished.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -10,11 +10,11 @@ import {
   alive,
   at,
   cwds,
-  fsPath,
   git,
   homeDir,
-  hookSwitch,
+  hookMode,
   listeners,
+  loadConfig,
   normpath,
   ownPid,
   pretty,
@@ -40,21 +40,21 @@ const or = (a: unknown, b: unknown): unknown => (truthy(a) ? a : b);
 
 const read = (f: string): string | undefined => {
   try {
-    return fs.readFileSync(fsPath(f), "utf8");
+    return fs.readFileSync(f, "utf8");
   } catch {
     return undefined;
   }
 };
 const append = (f: string, s: string): void => {
   try {
-    if (s) fs.appendFileSync(fsPath(f), s);
+    if (s) fs.appendFileSync(f, s);
   } catch {
     // unwritable temp dir: nothing kept
   }
 };
 const isFile = (f: string): boolean => {
   try {
-    return fs.statSync(fsPath(f)).isFile();
+    return fs.statSync(f).isFile();
   } catch {
     return false;
   }
@@ -62,7 +62,7 @@ const isFile = (f: string): boolean => {
 // mtimeNs(f): the modification time in ns (bash -nt compares at that precision); undefined when missing.
 const mtimeNs = (f: string): bigint | undefined => {
   try {
-    return fs.statSync(fsPath(f), { bigint: true }).mtimeNs;
+    return fs.statSync(f, { bigint: true }).mtimeNs;
   } catch {
     return undefined;
   }
@@ -74,9 +74,9 @@ const secs = (f: string): number | undefined => {
 };
 const touch = (f: string): void => {
   try {
-    fs.closeSync(fs.openSync(fsPath(f), "a"));
+    fs.closeSync(fs.openSync(f, "a"));
     const now = new Date();
-    fs.utimesSync(fsPath(f), now, now);
+    fs.utimesSync(f, now, now);
   } catch {
     // unwritable temp dir
   }
@@ -85,19 +85,19 @@ const touch = (f: string): void => {
 const out = (s: string): string => s.replace(/\n+$/, "");
 const lines = (s: string): string[] => s.split("\n").filter((l) => l !== "");
 // gitTop(dir): `git -C dir rev-parse --show-toplevel` in normpath form, undefined when not a checkout.
-function gitTop(dir: string): string | undefined {
-  const r = git(["rev-parse", "--show-toplevel"], fsPath(dir));
+export function gitTop(dir: string): string | undefined {
+  const r = git(["rev-parse", "--show-toplevel"], dir);
   return r.status === 0 ? normpath(out(r.stdout)) : undefined;
 }
 // changed(root): `git diff --name-only HEAD` then `git ls-files -o --exclude-standard`, unquoted names.
 const changed = (root: string): string[] => [
-  ...lines(git(["-c", "core.quotePath=false", "diff", "--name-only", "HEAD"], fsPath(root)).stdout),
-  ...lines(git(["-c", "core.quotePath=false", "ls-files", "-o", "--exclude-standard"], fsPath(root)).stdout),
+  ...lines(git(["-c", "core.quotePath=false", "diff", "--name-only", "HEAD"], root).stdout),
+  ...lines(git(["-c", "core.quotePath=false", "ls-files", "-o", "--exclude-standard"], root).stdout),
 ];
 // lockedRoots(dir, transcript): the worktrees of dir's repository that `git worktree list` marks locked, left out: a
 // lock whose "(pid N" is gone, and an agent's lock ("claude agent agent-<id>", held by the lead's process) whose agent
 // finished: "finished": true in <transcript without .jsonl>/subagents/agent-<id>.meta.json (Claude Code's own record).
-function lockedRoots(dir: string, transcript: string): string[] {
+export function lockedRoots(dir: string, transcript: string): string[] {
   const finished = (id: string): boolean => {
     try {
       return JSON.parse(read(`${transcript.replace(/\.jsonl$/, "")}/subagents/agent-${id}.meta.json`) ?? "").finished === true;
@@ -107,7 +107,7 @@ function lockedRoots(dir: string, transcript: string): string[] {
   };
   const roots: string[] = [];
   let wt = "";
-  for (const l of lines(git(["worktree", "list", "--porcelain"], fsPath(dir)).stdout)) {
+  for (const l of lines(git(["worktree", "list", "--porcelain"], dir).stdout)) {
     if (l.startsWith("worktree ")) wt = normpath(l.slice(9));
     else if (l === "locked" || l.startsWith("locked ")) {
       const pid = /\(pid (\d+)/.exec(l)?.[1];
@@ -258,10 +258,14 @@ function ownWork(transcript: string, since: number): Own | undefined {
 // ---------------------------------------------------------------- the check
 
 export default function stopQualityGate(p: Payload): Result | undefined {
-  if (hookSwitch("HOOK_STOP_QUALITY_GATE") === "off") return;
+  const cwd = text(p.cwd) || shellPwd();
+  const L = loadConfig(cwd);
+  const endOfTurn = hookMode("endOfTurnChecks", L).mode === "on";
+  // the excuse check is its own switch: it runs with the end-of-turn checks off
+  const defectExcuses = hookMode("defectExcuses", L).mode === "on";
+  if (!endOfTurn && !defectExcuses) return;
   const session = truthy(p.session_id) ? text(p.session_id) : "nosession";
   const stopHookActive = text(or(p.stop_hook_active, false)) === "true";
-  const cwd = text(p.cwd) || shellPwd();
   const event = text(or(p.hook_event_name, "Stop"));
   const transcript = text(p.transcript_path);
   const tmp = tmpDir();
@@ -288,14 +292,14 @@ export default function stopQualityGate(p: Payload): Result | undefined {
   // Opt-in excuse backstop for the fixing-found-bugs skill (phrases from its Rationalizations table): a phrase
   // in the final message, outside code and with no commit sha or the skill's report shape on its line.
   const excuseBackstop = () => {
-    if ((hookSwitch("HOOK_STOP_QUALITY_GATE_STRICT") || "off") !== "on") return;
+    if (!defectExcuses) return;
     const found = excuses(text(p.last_assistant_message));
     if (found)
       failures = join(
         failures,
         `Excuse backstop (fixing-found-bugs skill): the final message sets a found defect aside without a fix:
 ${found}
-A found bug is in your scope: fix it (own commit, sha on that line), make it a clarify-first question with your recommended fix, or say what was tried and where the boundary is ("Found, out of reach: …").`,
+A found bug is in your scope: fix it (own commit, sha on that line), make it a clarify-first question with your recommended fix, or say what was tried and where the boundary is ("Found, out of reach: …"). (ak-quality: defect excuses; hooks.defectExcuses: "off" to disable)`,
       );
   };
 
@@ -321,7 +325,7 @@ A found bug is in your scope: fix it (own commit, sha on that line), make it a c
     if (!gateFailures && stopHookActive) return { err: `Stop quality gate still failing (not blocking again):\n${failures}\n` };
     if (gateFailures) {
       try {
-        fs.writeFileSync(fsPath(blocks), `${key}\t${n + 1}\n`);
+        fs.writeFileSync(blocks, `${key}\t${n + 1}\n`);
       } catch {
         // unwritable temp dir: the cap counts from 0 again
       }
@@ -331,18 +335,24 @@ A found bug is in your scope: fix it (own commit, sha on that line), make it a c
     return {
       out: pretty({
         decision: "block",
-        reason: `Stop quality gate failed — fix before finishing (Recovery: HOOK_STOP_QUALITY_GATE=off to disable):\n\n${all}${notes ? `\n\n${notes}` : ""}`,
+        reason: `${endOfTurn ? 'End-of-turn checks failed — fix before finishing (ak-quality: hooks.endOfTurnChecks: "off" to disable):\n\n' : ""}${all}${notes ? `\n\n${notes}` : ""}`,
       }),
     };
   };
+
+  // End-of-turn checks off: the excuse check alone (blocks once, never while stop_hook_active).
+  if (!endOfTurn) {
+    excuseBackstop();
+    return finish();
+  }
 
   // handOver(list): a subagent's edits join the session's, so this or the next Stop gates them.
   const handOver = (list: string) => {
     // The list goes only after its paths are appended: a failed read or append keeps it for the next Stop.
     try {
-      const text = fs.readFileSync(fsPath(list), "utf8");
-      if (text) fs.appendFileSync(fsPath(acc), text);
-      fs.rmSync(fsPath(list), { force: true });
+      const text = fs.readFileSync(list, "utf8");
+      if (text) fs.appendFileSync(acc, text);
+      fs.rmSync(list, { force: true });
     } catch {
       // unreadable or unwritable temp dir: its paths are read again at the next hand-over (the gate dedups)
     }
@@ -367,7 +377,7 @@ A found bug is in your scope: fix it (own commit, sha on that line), make it a c
   const prefix = `agent-kit-edited-${session}-agent-`; // agentList(tmp, session, <agent>)
   let names: string[] = [];
   try {
-    names = fs.readdirSync(fsPath(tmp)).filter((n) => n.startsWith(prefix));
+    names = fs.readdirSync(tmp).filter((n) => n.startsWith(prefix));
   } catch {
     // no temp dir: no subagent lists
   }
@@ -394,7 +404,7 @@ A found bug is in your scope: fix it (own commit, sha on that line), make it a c
     add(root, f.startsWith(`${root}/`) ? f.slice(root.length + 1) : f);
   }
   try {
-    fs.rmSync(fsPath(acc), { force: true });
+    fs.rmSync(acc, { force: true });
   } catch {
     // unwritable temp dir
   }
@@ -467,7 +477,7 @@ A found bug is in your scope: fix it (own commit, sha on that line), make it a c
   const busy = (root: string): boolean =>
     [...(edited.get(root) ?? []), ...changed(root)].some((rel) => {
       try {
-        return Date.now() - fs.lstatSync(fsPath(`${root}/${rel}`)).mtimeMs < 120_000;
+        return Date.now() - fs.lstatSync(`${root}/${rel}`).mtimeMs < 120_000;
       } catch {
         return false;
       }
@@ -481,9 +491,9 @@ A found bug is in your scope: fix it (own commit, sha on that line), make it a c
   };
   for (const [root, rels] of [...edited]) {
     if (!rels.length) continue;
-    const qg = at(akConfig(fsPath(root)), "qualityGates");
-    if (!truthy(at(qg, "stop")) && !truthy(at(qg, "formatCheck"))) continue;
-    const r = runBin(AKC, ["--stamp"], { cwd: fsPath(root), env: { ...process.env, PWD: root } });
+    const qg = at(akConfig(root), "qualityGates");
+    if (!truthy(at(qg, "endOfTurn")) && !truthy(at(qg, "formatCheck"))) continue;
+    const r = runBin(AKC, ["--stamp"], { cwd: root, env: { ...process.env, PWD: root } });
     if (r.status !== 0) continue;
     const res = out(r.stdout);
     // Another checkout still changing (a background agent works there): its stamp would go stale before the
@@ -533,11 +543,11 @@ Wait for it to finish, fix what fails, then finish.`,
     }
   }
 
-  const cwdCfg = akConfig(fsPath(cwd));
+  const cwdCfg = akConfig(cwd);
   const portsCfg = at(cwdCfg, "guardrails", "devServers", "ports");
   if (Array.isArray(portsCfg)) {
     const ports = ` ${portsCfg.map(jqStr).join(" ")} `;
-    const allow = entries(at(cwdCfg, "guardrails", "devServers", "allowedProcessPatterns"))
+    const allow = entries(at(cwdCfg, "guardrails", "devServers", "ignoredListeners"))
       .filter(truthy)
       .flatMap((v) => jqStr(v).split("\n"))
       .filter((s) => s);

@@ -1,2 +1,2 @@
 Files exist: seat ux-design: instruction file agents/missing.md not found
-Files exist: seat ux-review: role file ghost.md not found; searched {{PROJECT}}/.agent-kit/teams/spec-specify/roles/ghost.md, {{PROJECT}}/.agent-kit/teams/roles/ghost.md, {{PROJECT}}/.claude/teams/roles/ghost.md, {{KIT}}/teams/spec-specify/roles/ghost.md, {{KIT}}/teams/roles/ghost.md, {{AKTEAM}}/teams/roles/ghost.md
+Files exist: seat ux-review: role file ghost.md not found; searched {{PROJECT}}/.agent-kit/teams/spec-specify/roles/ghost.md, {{PROJECT}}/.agent-kit/teams/roles/ghost.md, {{KIT}}/teams/spec-specify/roles/ghost.md, {{KIT}}/teams/roles/ghost.md, {{AKTEAM}}/teams/roles/ghost.md

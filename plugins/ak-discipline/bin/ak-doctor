@@ -19,17 +19,21 @@ m.enableCompileCache(d ? p.join(d, "node-compile-cache") : undefined);
 const self = process.argv[1]; // argv[1] as under the launcher: the doctor reads its flags from argv[2] on
 import(u.pathToFileURL(p.join(p.dirname(fs.realpathSync(self)), "../src/bin/ak-doctor.ts")).href);' -- "$0" "$@"
 fi
+fix='install Node.js 24 from your distro or NodeSource, or nodejs.org / nvm (nvm install 24)'
+w='' # Windows is not supported: a warn first (the same text as ../src/bin/ak-doctor.ts), then the Linux fix
 case "$(uname -s 2>/dev/null)" in
   Darwin) fix='brew install node@24' ;;
-  MINGW* | MSYS* | CYGWIN*) fix='winget install OpenJS.NodeJS.LTS' ;;
-  *) fix='install Node.js 24 from your distro or NodeSource, or nodejs.org / nvm (nvm install 24)' ;;
+  MINGW* | MSYS* | CYGWIN*) w='Windows is not supported; agent-kit supports Linux and macOS. Run Claude Code inside WSL 2, where the kit runs as on Linux' ;;
 esac
 if [ -z "$v" ]; then d="install Node.js 24 or later ($fix); the agent-kit hooks run on it"
 else d="$v is too old: the agent-kit hooks and bins run TypeScript through Node 24's type stripping; install Node.js 24 or later ($fix)"; fi
 o='not checked: the doctor runs on Node.js; install Node.js 24 or later and re-run'
-if [ "$json" = 1 ]; then # d and o hold no quote, backslash or control character ($v is filtered above)
-  printf '[{"status":"missing","check":"Node.js >= 24","detail":"%s"},{"status":"warn","check":"other checks","detail":"%s"}]\n' "$d" "$o"
+if [ "$json" = 1 ]; then # w, d and o hold no quote, backslash or control character ($v is filtered above)
+  p=''
+  [ -z "$w" ] || p="{\"status\":\"warn\",\"check\":\"supported OS\",\"detail\":\"$w\"},"
+  printf '[%s{"status":"missing","check":"Node.js >= 24","detail":"%s"},{"status":"warn","check":"other checks","detail":"%s"}]\n' "$p" "$d" "$o"
 else
+  [ -z "$w" ] || printf 'warn  supported OS — %s\n' "$w"
   printf 'missing  Node.js >= 24 — %s\nwarn  other checks — %s\n' "$d" "$o"
 fi
 exit 1

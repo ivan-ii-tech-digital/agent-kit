@@ -39,6 +39,9 @@ export function forgeRef(ref: string): string | undefined {
 
 export const forgeMe = (): void => out(`${raw(apiJson("user").username)}\n`);
 
+// forgeRate(): GitLab's limits are per endpoint and carry no reset read; none, without a glab call.
+export const forgeRate = (): void => json({ remaining: null, reset: null });
+
 const MERGE_STATE: Obj = {
   mergeable: "CLEAN", checking: "UNKNOWN", unchecked: "UNKNOWN", preparing: "UNKNOWN", approvals_syncing: "UNKNOWN",
   need_rebase: "BEHIND", conflict: "DIRTY", ci_must_pass: "PENDING", ci_still_running: "PENDING",
@@ -88,8 +91,9 @@ export function forgePrList(head: string, base: string, st: string, limit: strin
   json(l.map((r) => ({ number: nul(r.iid), title: nul(r.title), url: nul(r.web_url), state: state(r.state), head: nul(r.source_branch), headSha: nul(r.sha) })));
 }
 
-// forgePrCreate: the body goes to glab on stdin; the squash flag per the project's squash_option, or off (noSquash).
-export function forgePrCreate(base: string, head: string, title: string, bodyFile: string, noSquash: boolean): void {
+// forgePrCreate: the body goes to glab on stdin; the squash flag per the project's squash_option, or off (noSquash);
+// draft: a draft MR.
+export function forgePrCreate(base: string, head: string, title: string, bodyFile: string, noSquash: boolean, draft: boolean): void {
   const proj = apiJson(`projects/${enc()}`);
   const squash = noSquash
     ? ["--squash-before-merge=false"]
@@ -98,7 +102,7 @@ export function forgePrCreate(base: string, head: string, title: string, bodyFil
   // the merge decides deletion (-d)
   const o = glab(
     ["mr", "create", ...R(), "-H", `${forge.host}/${forge.path}`, "--source-branch", head, "--target-branch", base, "--title", title,
-      "--description-file", "-", "--yes", "--push=false", "--remove-source-branch=false", ...squash],
+      "--description-file", "-", "--yes", "--push=false", "--remove-source-branch=false", ...squash, ...(draft ? ["--draft"] : [])],
     fs.readFileSync(bodyFile, "utf8"),
   );
   const url = o.match(/https?:\/\/\S+\/-\/merge_requests\/[0-9]+/g)?.pop() ?? "";
@@ -111,6 +115,11 @@ export const forgePrEdit = (n: string, title: string, base: string, bodyFile: st
   const body = bodyFile ? fs.readFileSync(bodyFile, "utf8") : undefined;
   const desc = bodyFile ? ["--description-file", "-"] : [];
   glab(["mr", "update", n, ...R(), ...opt("--title", title), ...desc, ...opt("--target-branch", base)], body);
+};
+
+// forgePrReady(n): marks a draft MR ready.
+export const forgePrReady = (n: string): void => {
+  glab(["mr", "update", n, ...R(), "--ready"]);
 };
 
 const BUCKET: Obj = { success: "pass", canceled: "cancel", skipped: "skipping" };
@@ -265,11 +274,13 @@ export function forgeRunRerun(id: string, failed: boolean): void {
 
 export const forgeRunLog = (id: string): void => out(tail150(api(`projects/${enc()}/jobs/${id}/trace`)));
 
+export const forgeRunCancel = (id: string): void => void api("-X", "POST", `projects/${enc()}/pipelines/${id}/cancel`);
+
 const CONCLUSION: Obj = { success: "success", failed: "failure", canceled: "cancelled", skipped: "skipped" };
 
-// forgeRunList: pipelines.
-export function forgeRunList(branch: string, limit: string): void {
-  const l = JSON.parse(glab(["ci", "list", ...R(), "--ref", branch, "-P", limit, "-F", "json"])) as Obj[];
+// forgeRunList: pipelines (GitLab has no named workflow: _wf is not read); manual: source api, what forgeWorkflowRun's POST makes.
+export function forgeRunList(branch: string, limit: string, _wf: string, manual: boolean): void {
+  const l = JSON.parse(glab(["ci", "list", ...R(), "--ref", branch, ...(manual ? ["--source", "api"] : []), "-P", limit, "-F", "json"])) as Obj[];
   json(
     l.map((p) => {
       const c = alt(CONCLUSION[typeof p.status === "string" ? p.status : ""], null);
@@ -278,9 +289,31 @@ export function forgeRunList(branch: string, limit: string): void {
   );
 }
 
-// GitLab has no named workflow to dispatch with inputs, nor a run to follow by id from the terminal the same way.
-export const forgeWorkflowRun = (_wf: string, _fields: string[]): never => die("ak-forge: workflow run is GitHub only", 64);
+// forgeWorkflowRun(_wf, fields, ref): a new pipeline on ref (glab ci run's API call); {id,url}. GitLab has no named
+// workflow, so wf is not read; -f inputs and a missing ref are usage.
+export function forgeWorkflowRun(_wf: string, fields: string[], ref: string): void {
+  if (fields.length || !ref) die("ak-forge: workflow run on GitLab takes --ref and no -f", 64);
+  const p = apiJson("-X", "POST", `projects/${enc()}/pipeline?ref=${encodeURIComponent(ref)}`);
+  json({ id: raw(p.id), url: nul(p.web_url) });
+}
+
+// forgeRunView(pipeline): run list's mapping plus headSha and the jobs (every page); a failed job allowed to fail is neutral.
+export function forgeRunView(id: string): void {
+  const p = apiJson(`projects/${enc()}/pipelines/${id}`);
+  const c = (s: unknown): unknown => alt(CONCLUSION[typeof s === "string" ? s : ""], null);
+  const jobs = pages(`projects/${enc()}/pipelines/${id}/jobs?per_page=100`).map((j) => ({
+    id: nul(j.id),
+    name: nul(j.name),
+    conclusion: j.status === "failed" && j.allow_failure === true ? "neutral" : c(j.status),
+    url: nul(j.web_url),
+    started: nz(j.started_at) !== null,
+  }));
+  json({ id, status: c(p.status) ? "completed" : "in_progress", conclusion: c(p.status), url: nul(p.web_url), headSha: nz(p.sha), jobs });
+}
 export const forgeRunWatch = (_id: string): never => die("ak-forge: run watch is GitHub only", 64);
+export const forgeRunners = (): never => die("ak-forge: runners is GitHub only", 64);
+export const forgeRunActive = (_wf: string): never => die("ak-forge: run active is GitHub only", 64);
+export const forgeRunNotes = (_job: string): never => die("ak-forge: run notes is GitHub only", 64);
 
 // forgeProject: the project's merge settings.
 export function forgeProject(): void {

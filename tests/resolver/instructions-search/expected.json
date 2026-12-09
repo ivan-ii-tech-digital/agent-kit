@@ -2,7 +2,7 @@
   "workflow": "spec-specify",
   "teamFile": "{{KIT}}/teams/spec-specify/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": null,
   "phases": [
     0,
@@ -70,7 +70,7 @@
       "seat": "ba-quality",
       "role": "business-analyst",
       "roleFile": "{{KIT}}/teams/roles/business-analyst.md",
-      "instructionsFile": "{{PROJECT}}/.claude/teams/baux-specify/agents/ba-quality.md",
+      "instructionsFile": "{{KIT}}/teams/spec-specify/agents/ba-quality.md",
       "readFirst": [],
       "phase": 1,
       "lead": false,
@@ -95,7 +95,7 @@
       "seat": "ux-review",
       "role": "designer",
       "roleFile": "{{KIT}}/teams/roles/designer.md",
-      "instructionsFile": "{{PROJECT}}/.claude/teams/spec-specify/agents/ux-review.md",
+      "instructionsFile": "{{KIT}}/teams/spec-specify/agents/ux-review.md",
       "readFirst": [],
       "phase": 1,
       "lead": false,
@@ -122,7 +122,7 @@
     }
   ],
   "warnings": [
-    ".claude/teams/baux-specify/agents/ba-quality.md is read from its old place for one more release; move it to .agent-kit/teams/spec-specify/agents/ba-quality.md",
-    ".claude/teams/spec-specify/agents/ux-review.md is read from its old place for one more release; move it to .agent-kit/teams/spec-specify/agents/ux-review.md"
+    ".claude/teams/spec-specify/agents/ux-design.md is not read from its old place; move it to .agent-kit/teams/spec-specify/agents/ux-design.md",
+    ".claude/teams/spec-specify/agents/ux-review.md is not read from its old place; move it to .agent-kit/teams/spec-specify/agents/ux-review.md"
   ]
 }

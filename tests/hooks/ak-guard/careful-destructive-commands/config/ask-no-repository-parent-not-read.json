@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "Outside a repository a parent's .agent-kit/ (godMode) is never read",
+  "setup": [
+    "mkdir -p {{PROJ}}/scratch"
+  ],
+  "config": {
+    "godMode": true,
+    "hooks": {
+      "destructiveCommands": "off"
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git reset --hard"
+    },
+    "cwd": "{{PROJ}}/scratch"
+  },
+  "expect": "ask"
+}

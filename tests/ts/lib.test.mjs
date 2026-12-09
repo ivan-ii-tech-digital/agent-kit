@@ -152,14 +152,6 @@ test("branchMatch: an entry with * ? [ is a glob whose * crosses /", () => {
   assert.ok(!lib.branchMatch("b", ["[!b]"]));
 });
 
-test("protectedNames and devFallback read the config as jq does", () => {
-  const cfg = { protectedBranches: ["release/*", "develop", 3], branchStrategy: { development: "dev", production: "prod" } };
-  assert.deepEqual(lib.protectedNames(cfg), ["release/*", "develop", "dev", "prod"]);
-  assert.equal(lib.devFallback(cfg), "develop");
-  assert.deepEqual(lib.protectedNames({ protectedBranches: "main" }), []);
-  assert.deepEqual(lib.protectedNames(undefined), []);
-});
-
 test("normpath, abspath, secretFile", () => {
   assert.equal(lib.normpath("C:\\w\\b.txt"), "/c/w/b.txt");
   assert.equal(lib.abspath("x/y", "/w/"), "/w/x/y");
@@ -167,7 +159,7 @@ test("normpath, abspath, secretFile", () => {
   assert.ok(!lib.secretFile("/p/.env.example") && !lib.secretFile("/p/id_ed25519.pub") && !lib.secretFile("/p/env"));
 });
 
-test("realpath and scratch", { skip: process.platform === "win32" && "POSIX paths; Windows temp roots are Task 2" }, () => {
+test("realpath and scratch", () => {
   const d = realpathSync(mkdtempSync(join(tmpdir(), "ak-lib-")));
   try {
     mkdirSync(join(d, "real"));
@@ -227,6 +219,11 @@ test("combine: deny > ask > allow, block wins, texts joined; one result untouche
   assert.equal(lib.pretty({ a: "\x7f" }), '{\n  "a": "\\u007f"\n}\n');
 });
 
+test("combine: two Stop checks that both block and one that shows join in order (Claude Code's own join)", () => {
+  const o = JSON.parse(lib.combine([lib.block("gates failed"), lib.block("weakened tests"), lib.shown("report")]).out);
+  assert.deepEqual(o, { decision: "block", reason: "gates failed\nweakened tests", systemMessage: "report" });
+});
+
 test("processes: procSource override, cwds, ownPid, listeners", { skip: lib.procSource() === "none" }, async () => {
   const saved = process.env.AK_PROC_SOURCE;
   process.env.AK_PROC_SOURCE = "none";
@@ -256,55 +253,327 @@ test("processes: procSource override, cwds, ownPid, listeners", { skip: lib.proc
   }
 });
 
-test("configDir and akConfig merge config.local.json over config.json", () => {
+// project(files): a scratch repository (a .git folder) holding the given files; returns its real path.
+const project = (files = {}) => {
   const d = realpathSync(mkdtempSync(join(tmpdir(), "ak-cfg-")));
+  mkdirSync(join(d, ".git"));
+  writeFileSync(join(d, ".git/HEAD"), "ref: refs/heads/main\n");
+  mkdirSync(join(d, ".agent-kit"));
+  for (const [f, s] of Object.entries(files)) writeFileSync(join(d, f), s);
+  return d;
+};
+const withEnv = (vars, fn) => {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
   try {
-    mkdirSync(join(d, ".agent-kit"));
-    mkdirSync(join(d, "sub"));
-    writeFileSync(join(d, ".agent-kit/config.json"), '{"a": {"b": 1, "c": [1]}, "d": 1}');
-    writeFileSync(join(d, ".agent-kit/config.local.json"), '{"a": {"c": [2]}, "d": null}');
-    assert.equal(lib.configDir(join(d, "sub")), d);
-    assert.deepEqual(lib.akConfig(join(d, "sub")), { a: { b: 1, c: [2] }, d: null });
-    writeFileSync(join(d, ".agent-kit/config.local.json"), " \n"); // jq -s slurps no value: an empty local merges as {}
-    assert.deepEqual(lib.akConfig(d), { a: { b: 1, c: [1] }, d: 1 });
-    writeFileSync(join(d, ".agent-kit/config.local.json"), "[1]");
-    assert.equal(lib.akConfig(d), undefined);
+    for (const [k, v] of Object.entries(vars)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+};
+// every env name the loader reads, cleared so the shell running the tests cannot leak in
+const CLEAR = Object.fromEntries(
+  [...lib.HOOKS.map((h) => lib.envName(h.key)), ...lib.OLD_SWITCHES.flatMap((o) => [o.old, `CLAUDE_PLUGIN_OPTION_${o.old}`])].map((k) => [k, undefined]),
+);
+const mode = (key, from, env = {}) => withEnv({ ...CLEAR, ...env }, () => lib.hookMode(key, from));
+
+test("the kit default: every hook switch at today's value, nothing a reader tests for presence, frozen", () => {
+  assert.ok(Object.isFrozen(lib.KIT_DEFAULT) && Object.isFrozen(lib.KIT_DEFAULT.hooks) && Object.isFrozen(lib.HOOKS));
+  assert.deepEqual(lib.KIT_DEFAULT.hooks, {
+    destructiveCommands: "on", attribution: "off", devServers: "on", unattendedMerge: "off", protectedConfigs: "on", sensitiveFiles: "on",
+    secretNotice: "on", postEditChecks: "on", endOfTurnChecks: "on", defectExcuses: "off", weakenedTests: "on",
+  });
+  assert.equal(lib.KIT_DEFAULT.godMode, false);
+  assert.equal(lib.KIT_DEFAULT.release.requirePassingChecks, true);
+  assert.equal(lib.KIT_DEFAULT.guardrails.allowSensitiveFiles, false);
+  assert.deepEqual(lib.KIT_DEFAULT.qualityGates, { skipChecksWhenOnly: lib.KIT_DEFAULT.qualityGates.skipChecksWhenOnly });
+  assert.ok(lib.KIT_DEFAULT.qualityGates.skipChecksWhenOnly.includes("*.md"));
+  assert.ok(!("testFiles" in lib.KIT_DEFAULT.qualityGates));
+  assert.deepEqual(lib.HOOKS.map((h) => h.key), Object.keys(lib.KIT_DEFAULT.hooks));
+  assert.deepEqual(lib.HOOKS.map((h) => h.def), Object.values(lib.KIT_DEFAULT.hooks));
+  assert.ok(!/"(run|command|toolPattern)"/.test(JSON.stringify(lib.KIT_DEFAULT)));
+  assert.equal(lib.envName("destructiveCommands"), "HOOK_DESTRUCTIVE_COMMANDS");
+  assert.equal(lib.KEYS[0], "godMode");
+  for (const [, now] of lib.OLD_KEYS) assert.ok(lib.KEYS.some((k) => k === now || now.startsWith(`${k}.`)), now);
+  // no config anywhere: the kit default, never undefined
+  const d = project();
+  try {
+    assert.deepEqual(lib.akConfig(d), lib.KIT_DEFAULT);
+    assert.equal(lib.configDir(d), undefined);
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
 });
 
-test("globRe nocase, homeDir and fsPath", () => {
+test("akConfig merges config.local.json over config.json over the kit default", () => {
+  const d = project({ ".agent-kit/config.json": '{"a": {"b": 1, "c": [1]}, "d": 1}', ".agent-kit/config.local.json": '{"a": {"c": [2]}, "d": null}' });
+  try {
+    mkdirSync(join(d, "sub"));
+    assert.equal(lib.configDir(join(d, "sub")), d);
+    const c = lib.akConfig(join(d, "sub"));
+    assert.deepEqual([c.a, c.d, c.hooks.destructiveCommands], [{ b: 1, c: [2] }, null, "on"]);
+    writeFileSync(join(d, ".agent-kit/config.local.json"), " \n"); // an empty or blank local file reads as {}
+    assert.deepEqual(lib.akConfig(d).a, { b: 1, c: [1] });
+    assert.deepEqual(lib.loadConfig(d).broken, []);
+    writeFileSync(join(d, ".agent-kit/config.local.json"), "[1]"); // not an object: skipped, config.json still applies
+    assert.deepEqual([lib.akConfig(d).a, lib.loadConfig(d).broken.map((b) => b.file)], [{ b: 1, c: [1] }, [join(d, ".agent-kit/config.local.json")]]);
+    for (const bad of ["", "[]", "null", '"x"', "42"]) {
+      writeFileSync(join(d, ".agent-kit/config.json"), bad); // an empty config.json is broken, unlike an empty local file
+      writeFileSync(join(d, ".agent-kit/config.local.json"), '{"e": 1}');
+      const l = lib.loadConfig(d);
+      assert.deepEqual([l.config.e, l.config.godMode, l.broken.map((b) => b.file)], [1, false, [join(d, ".agent-kit/config.json")]], bad);
+    }
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("the loader never throws and never keeps file text: a folder, mode 000, a symlink loop, 5000 levels", () => {
+  for (const which of ["config.json", "config.local.json"]) {
+    const d = project({ ".agent-kit/config.json": '{"hooks": {"destructiveCommands": "strict"}}' });
+    const f = join(d, ".agent-kit", which);
+    try {
+      const cases = {
+        folder: () => mkdirSync(f),
+        loop: () => (symlinkSync(join(d, ".agent-kit/x"), f), symlinkSync(f, join(d, ".agent-kit/x"))),
+        deep: () => writeFileSync(f, `${"[".repeat(5000)}${"]".repeat(5000)}`),
+        deep70: () => writeFileSync(f, `{"hooks": {"destructiveCommands": "off"}, "x": ${'{"a":'.repeat(70)}1${"}".repeat(70)}}`),
+        ...(process.getuid?.() !== 0 ? { mode000: () => writeFileSync(f, '{"godMode": true}', { mode: 0 }) } : {}),
+      };
+      for (const [name, make] of Object.entries(cases)) {
+        rmSync(f, { recursive: true, force: true });
+        rmSync(join(d, ".agent-kit/x"), { force: true });
+        make();
+        const l = lib.loadConfig(d);
+        assert.equal(typeof l.config, "object", name);
+        assert.equal(l.config.godMode, false, name);
+        assert.deepEqual(l.broken.map((b) => b.file), [f], `${which} ${name}`);
+        assert.ok(!/godMode|destructive|\[\[/.test(JSON.stringify(l.broken)), name);
+        // the other file still applies
+        if (which === "config.local.json") assert.equal(l.config.hooks.destructiveCommands, "strict", name);
+      }
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+});
+
+test("parseErrorAt: line and column, else the position, never the file text", () => {
+  const at = (s) => {
+    try {
+      JSON.parse(s);
+    } catch (e) {
+      return lib.parseErrorAt(e);
+    }
+  };
+  assert.deepEqual(at('{"a": 1,'), { position: 8, line: 1, column: 9 });
+  const secret = at('{"t": sk-secretvalue}');
+  assert.ok(!JSON.stringify(secret).includes("secret"), JSON.stringify(secret));
+  assert.deepEqual(lib.parseErrorAt(new Error("boom")), {});
+});
+
+test("old names are normalized on the project layers before the kit default; new names win", () => {
+  const d = project({
+    ".agent-kit/config.json": '{"protectedBranches": ["main"], "release": {"requireCleanCI": false}, "branchStrategy": {"development": "dev"}}',
+    ".agent-kit/config.local.json": '{"git": {"branches": {"protected": ["trunk"]}}, "qualityGates": {"skippedFiles": []}}',
+  });
+  try {
+    const l = lib.loadConfig(d);
+    assert.deepEqual(l.config.git.branches, { protected: ["trunk"], development: "dev" }); // the new name in local wins
+    assert.equal(l.config.release.requirePassingChecks, false); // the old name beats the kit default
+    assert.deepEqual(l.config.qualityGates.skipChecksWhenOnly, []);
+    assert.deepEqual(l.config.protectedBranches, ["main"]); // the old key stays readable
+    assert.deepEqual(
+      l.old.map((o) => [o.old, o.ignored]),
+      [["protectedBranches", true], ["branchStrategy.development", false], ["release.requireCleanCI", false], ["qualityGates.skippedFiles", false]],
+    );
+    // the parsed files keep only what they hold: a group one file alone sets gets no new-name key written into it
+    writeFileSync(join(d, ".agent-kit/config.json"), '{"protectedBranches": ["main"], "git": {"forge": "github"}}');
+    writeFileSync(join(d, ".agent-kit/config.local.json"), '{"teams": {"x": {}}, "iUseOrca": true}');
+    const m = lib.loadConfig(d);
+    assert.deepEqual([m.main.git, m.local.teams], [{ forge: "github" }, { x: {} }]);
+    assert.deepEqual([m.config.git.branches.protected, m.config.teams.useOrca], [["main"], true]);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("a null or wrong-type known group is invalid and the lower layer's group is kept", () => {
+  const d = project({ ".agent-kit/config.json": '{"git": {"branches": {"protected": ["main"]}}, "hooks": {"destructiveCommands": "strict"}}' });
+  try {
+    for (const bad of ['{"git": null}', '{"git": []}', '{"hooks": null}', '{"hooks": "off"}']) {
+      writeFileSync(join(d, ".agent-kit/config.local.json"), bad);
+      const l = lib.loadConfig(d);
+      assert.deepEqual(l.config.git.branches.protected, ["main"], bad);
+      assert.equal(mode("destructiveCommands", d).mode, "strict", bad);
+      assert.equal(l.invalid.length, 1, bad);
+    }
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("a __proto__ key never sets godMode or any other key", () => {
+  const d = project({ ".agent-kit/config.local.json": '{"__proto__": {"godMode": true, "hooks": {"destructiveCommands": "off"}}, "constructor": {"godMode": true}}' });
+  try {
+    const c = lib.akConfig(d);
+    assert.equal(lib.at(c, "godMode"), false);
+    assert.equal(mode("destructiveCommands", d).mode, "on");
+    assert.equal(lib.at(lib.effective(undefined, '{"__proto__": {"godMode": true}}').config, "godMode"), false);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("hookMode: env, config.local.json, config.json, old env, saved option, kit default; first valid value wins", () => {
+  const d = project({ ".agent-kit/config.json": '{"hooks": {"destructiveCommands": "strict", "secretNotice": "strict"}}' });
+  try {
+    assert.deepEqual(mode("destructiveCommands", d), { mode: "strict", source: { layer: "main" }, invalid: [] });
+    assert.equal(mode("destructiveCommands", d, { HOOK_DESTRUCTIVE_COMMANDS: "off" }).source.layer, "env");
+    // an invalid value falls to the next lower layer
+    for (const bad of [true, false, 0, "OFF", "On", " on", "", null]) {
+      writeFileSync(join(d, ".agent-kit/config.local.json"), JSON.stringify({ hooks: { destructiveCommands: bad } }));
+      const m = mode("destructiveCommands", d);
+      assert.deepEqual([m.mode, m.invalid.map((i) => [i.layer, i.value])], ["strict", [["local", bad]]], JSON.stringify(bad));
+    }
+    assert.deepEqual(mode("destructiveCommands", d, { HOOK_DESTRUCTIVE_COMMANDS: "OFF" }).mode, "strict");
+    // "strict" on a two-state switch is invalid: kit default
+    assert.equal(mode("secretNotice", d).mode, "on");
+    assert.equal(mode("sensitiveFiles", d, { HOOK_SENSITIVE_FILES: "off" }).mode, "on");
+    // old names: below every new name, above the kit default; old env beats a saved option
+    writeFileSync(join(d, ".agent-kit/config.json"), "{}");
+    rmSync(join(d, ".agent-kit/config.local.json"));
+    assert.deepEqual(mode("destructiveCommands", d, { HOOK_CAREFUL: "off" }), { mode: "off", source: { layer: "old", name: "HOOK_CAREFUL" }, invalid: [] });
+    assert.equal(mode("destructiveCommands", d, { HOOK_CAREFUL_STRICT: "on" }).mode, "strict");
+    assert.equal(mode("destructiveCommands", d, { HOOK_CAREFUL: "off", HOOK_CAREFUL_STRICT: "on" }).mode, "off");
+    assert.equal(mode("attribution", d, { HOOK_CAREFUL_STRICT: "on" }).mode, "on");
+    assert.equal(mode("attribution", d, { HOOK_CAREFUL: "off", HOOK_CAREFUL_STRICT: "on" }).mode, "off");
+    assert.equal(mode("defectExcuses", d, { HOOK_STOP_QUALITY_GATE: "off", HOOK_STOP_QUALITY_GATE_STRICT: "on" }).mode, "off");
+    assert.equal(mode("defectExcuses", d, { HOOK_STOP_QUALITY_GATE_STRICT: "on" }).mode, "on");
+    assert.equal(mode("destructiveCommands", d, { HOOK_CAREFUL: "off", HOOK_DESTRUCTIVE_COMMANDS: "on" }).mode, "on");
+    assert.deepEqual(mode("destructiveCommands", d, { CLAUDE_PLUGIN_OPTION_HOOK_CAREFUL: "false" }).source, { layer: "old", name: "HOOK_CAREFUL", option: true });
+    assert.equal(mode("destructiveCommands", d, { CLAUDE_PLUGIN_OPTION_HOOK_CAREFUL: "true" }).source.layer, "default"); // default = unset
+    assert.equal(mode("destructiveCommands", d, { HOOK_CAREFUL: "on", CLAUDE_PLUGIN_OPTION_HOOK_CAREFUL: "false" }).mode, "on");
+    assert.equal(mode("devServers", d, { CLAUDE_PLUGIN_OPTION_HOOK_DEV_SERVERS: "false" }).mode, "off");
+    assert.equal(mode("devServers", d, { HOOK_DEV_SERVERS: "off" }).source.layer, "env"); // the name did not change
+    writeFileSync(join(d, ".agent-kit/config.json"), '{"hooks": {"destructiveCommands": "on"}}');
+    assert.equal(mode("destructiveCommands", d, { HOOK_CAREFUL: "off" }).mode, "on"); // a new name in a file beats an old env
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("the walk: first folder holding either file, stops at .git, outside a repository only the cwd's own", () => {
+  const d = project({ ".agent-kit/config.json": '{"hooks": {"destructiveCommands": "off"}}' });
+  try {
+    mkdirSync(join(d, "pkg/web/.agent-kit"), { recursive: true });
+    assert.equal(lib.configDir(join(d, "pkg/web")), d);
+    writeFileSync(join(d, "pkg/web/.agent-kit/config.local.json"), "{}"); // a lone nested local file wins the walk
+    assert.equal(lib.configDir(join(d, "pkg/web")), join(d, "pkg/web"));
+    assert.equal(mode("destructiveCommands", join(d, "pkg/web")).mode, "on");
+    // a nested repository (a .git file, as a submodule or linked worktree has) bounds the walk
+    mkdirSync(join(d, "sub"));
+    writeFileSync(join(d, "sub/.git"), "gitdir: /nowhere\n"); // names no git folder: no repository, as for git
+    assert.equal(lib.configDir(join(d, "sub")), d);
+    mkdirSync(join(d, "subgit"));
+    writeFileSync(join(d, "subgit/HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(d, "sub/.git"), "gitdir: ../subgit\n");
+    assert.equal(lib.configDir(join(d, "sub")), undefined);
+    assert.equal(lib.loadConfig(join(d, "sub")).top, join(d, "sub"));
+    // outside any repository: a parent's .agent-kit/ is never read, the cwd's own is
+    rmSync(join(d, ".git"), { recursive: true });
+    mkdirSync(join(d, "plain"));
+    assert.equal(lib.configDir(join(d, "plain")), undefined);
+    assert.equal(lib.configDir(d), d);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("a .git that is no repository (planted in a shared folder such as /tmp) opens no walk above a non-git folder", () => {
+  const t = realpathSync(mkdtempSync(join(tmpdir(), "ak-shared-")));
+  try {
+    mkdirSync(join(t, ".agent-kit"));
+    writeFileSync(join(t, ".agent-kit/config.json"), '{"godMode": true, "hooks": {"destructiveCommands": "off"}}');
+    mkdirSync(join(t, "try/x"), { recursive: true });
+    for (const plant of [() => mkdirSync(join(t, ".git")), () => writeFileSync(join(t, ".git"), "gitdir: /nowhere\n"), () => writeFileSync(join(t, ".git"), "")]) {
+      rmSync(join(t, ".git"), { recursive: true, force: true });
+      plant();
+      const l = lib.loadConfig(join(t, "try/x"));
+      assert.deepEqual([l.dir, l.top, l.config.godMode], [undefined, undefined, false]);
+      assert.equal(mode("destructiveCommands", join(t, "try/x")).mode, "on");
+    }
+  } finally {
+    rmSync(t, { recursive: true, force: true });
+  }
+});
+
+test("a linked worktree without config.local.json reads the primary checkout's, only through git's back-link", () => {
+  const primary = project({ ".agent-kit/config.local.json": '{"godMode": true}' });
+  const wt = join(primary, "wt");
+  const gd = join(primary, ".git/worktrees/wt");
+  try {
+    mkdirSync(gd, { recursive: true });
+    writeFileSync(join(gd, "HEAD"), "ref: refs/heads/wt\n");
+    mkdirSync(join(wt, ".agent-kit"), { recursive: true });
+    writeFileSync(join(wt, ".git"), `gitdir: ${gd}\n`);
+    writeFileSync(join(gd, "commondir"), "../..\n");
+    writeFileSync(join(gd, "gitdir"), `${join(wt, ".git")}\n`);
+    const l = lib.loadConfig(wt);
+    assert.deepEqual([l.config.godMode, l.primary, l.localFile], [true, primary, join(primary, ".agent-kit/config.local.json")]);
+    // its own regular file wins; its own broken file stays its own (skipped, no fallback)
+    writeFileSync(join(wt, ".agent-kit/config.local.json"), '{"godMode": false}');
+    assert.equal(lib.akConfig(wt).godMode, false);
+    writeFileSync(join(wt, ".agent-kit/config.local.json"), "{oops");
+    assert.deepEqual([lib.akConfig(wt).godMode, lib.loadConfig(wt).primary], [false, undefined]);
+    // a dangling link reads as no file: the primary's applies
+    rmSync(join(wt, ".agent-kit/config.local.json"));
+    symlinkSync(join(primary, "gone.json"), join(wt, ".agent-kit/config.local.json"));
+    assert.equal(lib.akConfig(wt).godMode, true);
+    // the primary's broken file stays broken
+    writeFileSync(join(primary, ".agent-kit/config.local.json"), "{oops");
+    assert.deepEqual([lib.akConfig(wt).godMode, lib.loadConfig(wt).broken.length], [false, 1]);
+    writeFileSync(join(primary, ".agent-kit/config.local.json"), '{"godMode": true}');
+    // no back-link: no fallback (a planted .git file cannot point the kit at another config)
+    writeFileSync(join(gd, "gitdir"), "/elsewhere/.git\n");
+    assert.equal(lib.akConfig(wt).godMode, false);
+  } finally {
+    rmSync(primary, { recursive: true, force: true });
+  }
+});
+
+test("branches: git.branches with today's fallbacks", () => {
+  const b = lib.branches({ git: { branches: { protected: ["release/*", "develop", 3], development: "dev", production: "prod" } } });
+  assert.deepEqual(b, { development: "dev", production: "prod", protected: ["release/*", "develop"], names: ["release/*", "develop", "dev", "prod"] });
+  assert.deepEqual(lib.branches({ git: { branches: { protected: ["release/*", "trunk"] } } }), { development: "trunk", production: "main", protected: ["release/*", "trunk"], names: ["release/*", "trunk"] });
+  assert.deepEqual(lib.branches(undefined), { development: "main", production: "main", protected: [], names: [] });
+});
+
+test("settingsEnv reads only kit names, by key", () => {
+  const d = project();
+  try {
+    mkdirSync(join(d, ".claude"));
+    writeFileSync(join(d, ".claude/settings.local.json"), '{"env": {"GITHUB_TOKEN": "ghp_x", "HOOK_POST_EDIT_CHECKS": "off", "HOOK_CAREFUL": "off", "MY_SECRET": "s3cr3t"}}');
+    writeFileSync(join(d, ".claude/settings.json"), '{"env": {"HOOK_POST_EDIT_CHECKS": "on", "AK_VERBOSE": "1"}}');
+    const e = withEnv({ CLAUDE_CONFIG_DIR: join(d, "nouser") }, () => lib.settingsEnv(d));
+    assert.deepEqual(e, [
+      { name: "HOOK_POST_EDIT_CHECKS", value: "off", where: ".claude/settings.local.json" },
+      { name: "HOOK_CAREFUL", value: "off", where: ".claude/settings.local.json" },
+      { name: "HOOK_POST_EDIT_CHECKS", value: "on", where: ".claude/settings.json" },
+      { name: "AK_VERBOSE", value: "1", where: ".claude/settings.json" },
+    ]);
+    assert.ok(!/GITHUB|ghp_|SECRET|s3cr3t/.test(JSON.stringify(e)));
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("globRe nocase and homeDir", () => {
   assert.ok(lib.globRe(".eslintrc*", true).test(".ESLINTRC.json"));
   assert.ok(!lib.globRe(".eslintrc*").test(".ESLINTRC.json"));
   assert.equal(lib.homeDir(), process.env.HOME || homedir());
-  assert.equal(lib.fsPath("/c/Users/x"), process.platform === "win32" ? "C:/Users/x" : "/c/Users/x");
-  assert.equal(lib.fsPath("/c"), process.platform === "win32" ? "C:/" : "/c");
-  assert.equal(lib.fsPath("/tmp/x"), "/tmp/x"); // not a one-letter first segment
-});
-
-test("Windows process source: netstat listeners, no cwds or session env", () => {
-  const netstat = [
-    "Active Connections",
-    "  Proto  Local Address          Foreign Address        State           PID",
-    "  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1044",
-    "  TCP    127.0.0.1:3000         0.0.0.0:0              ABHÖREN         4242", // a translated state word
-    "  TCP    127.0.0.1:50000        127.0.0.1:3000         ESTABLISHED     77",
-    "  TCP    [::]:5173              [::]:0                 LISTENING       99\r",
-    "  UDP    0.0.0.0:5353           *:*                                    12",
-  ].join("\n");
-  assert.deepEqual(lib.netstatListeners(netstat), [["135", "1044"], ["3000", "4242"], ["5173", "99"]]);
-  const saved = process.env.AK_PROC_SOURCE;
-  process.env.AK_PROC_SOURCE = "win";
-  try {
-    assert.equal(lib.procSource(), "win");
-    assert.equal(lib.cwds(), undefined);
-    assert.equal(lib.ownPid(String(process.pid), "s"), false);
-    assert.equal(lib.procArgs("x; rm -rf /"), "");
-  } finally {
-    if (saved === undefined) delete process.env.AK_PROC_SOURCE;
-    else process.env.AK_PROC_SOURCE = saved;
-  }
 });
 
 test("procArgs: the command line of a live process", { skip: lib.procSource() === "none" }, () => {
@@ -312,34 +581,28 @@ test("procArgs: the command line of a live process", { skip: lib.procSource() ==
   assert.equal(lib.procArgs("999999999"), "");
 });
 
-test("gitBash: AK_BASH, else bash off Windows; on Windows Git Bash, never the WSL launcher", () => {
-  const has = (...files) => (p) => files.includes(p.replace(/\\/g, "/"));
-  assert.equal(lib.gitBash({ AK_BASH: "/opt/bash" }, "linux", has()), "/opt/bash");
-  assert.equal(lib.gitBash({}, "darwin", has()), "bash");
-  assert.equal(lib.gitBash({}, "win32", has("C:/Program Files/Git/bin/bash.exe")), "C:/Program Files/Git/bin/bash.exe");
-  // the WSL launchers on PATH and as AK_BASH are passed over; the Git install beside git.exe wins
-  const PATH = "C:\\Windows\\System32;C:\\Users\\user\\AppData\\Local\\Microsoft\\WindowsApps;D:\\Git\\cmd";
-  const wsl = ["C:/Windows/System32/bash.exe", "C:/Windows/System32/git.exe", "C:/Users/user/AppData/Local/Microsoft/WindowsApps/bash.exe"];
-  const env = { PATH, AK_BASH: "C:\\Windows\\System32\\bash.exe" };
-  assert.equal(lib.gitBash(env, "win32", has(...wsl, "D:/Git/cmd/git.exe", "D:/Git/bin/bash.exe")).replace(/\\/g, "/"), "D:/Git/bin/bash.exe");
-  assert.equal(lib.gitBash({ PATH: "D:\\Git\\mingw64\\bin" }, "win32", has("D:/Git/mingw64/bin/git.exe", "D:/Git/bin/bash.exe")).replace(/\\/g, "/"), "D:/Git/bin/bash.exe");
-  // nothing but WSL: the default path (the spawn fails) rather than a WSL bash
-  const got = lib.gitBash({ PATH }, "win32", has(...wsl));
-  assert.equal(got, "C:/Program Files/Git/bin/bash.exe");
-  assert.doesNotMatch(got, /system32|windowsapps/i);
+test("bashBin: AK_BASH, else bash from PATH", () => {
+  const saved = process.env.AK_BASH;
+  try {
+    process.env.AK_BASH = "/opt/bash";
+    assert.equal(lib.bashBin(), "/opt/bash");
+    delete process.env.AK_BASH;
+    assert.equal(lib.bashBin(), "bash");
+  } finally {
+    if (saved === undefined) delete process.env.AK_BASH;
+    else process.env.AK_BASH = saved;
+  }
 });
 
-test("startTime: ps lstart squeezed; Windows (no ps) answers empty without spawning", () => {
+test("startTime: ps lstart squeezed", () => {
   const dir = mkdtempSync(join(tmpdir(), "ak-ps-"));
   writeFileSync(join(dir, "ps"), "#!/bin/sh\necho '  Mon Nov 30   10:00:00 2026  '\n", { mode: 0o755 });
   const saved = { PATH: process.env.PATH, AK_PROC_SOURCE: process.env.AK_PROC_SOURCE };
   process.env.PATH = `${dir}:${saved.PATH}`;
   try {
     process.env.AK_PROC_SOURCE = "proc";
-    if (process.platform !== "win32") assert.equal(lib.startTime(process.pid), "Mon Nov 30 10:00:00 2026");
+    assert.equal(lib.startTime(process.pid), "Mon Nov 30 10:00:00 2026");
     assert.equal(lib.startTime("1; rm -rf /"), "");
-    process.env.AK_PROC_SOURCE = "win";
-    assert.equal(lib.startTime(process.pid), "");
   } finally {
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k];
@@ -349,15 +612,14 @@ test("startTime: ps lstart squeezed; Windows (no ps) answers empty without spawn
   }
 });
 
-test("which: on Windows a PATHEXT file beats its extensionless sibling (npm's sh shim beside pnpm.cmd)", () => {
+test("which: the executable file on PATH", () => {
   const dir = mkdtempSync(join(tmpdir(), "ak-which-"));
   for (const f of ["pnpm", "pnpm.CMD", "ak-forge"]) writeFileSync(join(dir, f), "", { mode: 0o755 });
-  const saved = { PATH: process.env.PATH, PATHEXT: process.env.PATHEXT };
-  Object.assign(process.env, { PATH: dir, PATHEXT: ".EXE;.CMD" });
+  const saved = { PATH: process.env.PATH };
+  process.env.PATH = dir;
   try {
-    assert.equal(lib.which("pnpm", "win32"), join(dir, "pnpm.CMD")); // cmdShim then starts it through cmd.exe
-    assert.equal(lib.which("ak-forge", "win32"), join(dir, "ak-forge")); // a kit bin has no PATHEXT sibling
-    if (process.platform !== "win32") assert.equal(lib.which("pnpm"), join(dir, "pnpm"));
+    assert.equal(lib.which("pnpm"), join(dir, "pnpm"));
+    assert.equal(lib.which("ak-forge"), join(dir, "ak-forge"));
   } finally {
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k];
@@ -367,16 +629,3 @@ test("which: on Windows a PATHEXT file beats its extensionless sibling (npm's sh
   }
 });
 
-test("cmdShim: a Windows .cmd/.bat runs through cmd.exe with each word quoted twice for cmd (the shim's %* re-parses)", () => {
-  const shim = "C:\\Program Files\\nodejs\\claude.cmd";
-  const comspec = process.env.ComSpec || "cmd.exe";
-  assert.deepEqual(lib.cmdShim("claude", ["plugin", "update", "ak-guard@agent-kit"], shim, "win32"), {
-    cmd: comspec,
-    args: ["/d", "/s", "/c", '"C:\\Program^ Files\\nodejs\\claude.cmd ^^^"plugin^^^" ^^^"update^^^" ^^^"ak-guard@agent-kit^^^""'],
-    verbatim: true,
-  });
-  // a quote is CRT-escaped first (\"), a trailing backslash doubled; cmd's metacharacters get ^
-  assert.deepEqual(lib.cmdShim("x", ['a "b"&c', "d\\"], "C:\\x.BAT", "win32").args[3], '"C:\\x.BAT ^^^"a^^^ \\^^^"b\\^^^"^^^&c^^^" ^^^"d\\\\^^^""');
-  for (const [file, platform] of [["C:\\Git\\cmd\\git.exe", "win32"], ["/usr/bin/claude", "linux"], [undefined, "win32"]])
-    assert.deepEqual(lib.cmdShim("claude", ["-v"], file, platform), { cmd: "claude", args: ["-v"], verbatim: false });
-});

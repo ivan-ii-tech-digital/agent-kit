@@ -9,7 +9,7 @@ build step, no bundler, nothing compiled is committed. Node 24+ is required on e
 | Path | What |
 |---|---|
 | `src/package.json` | `{"type": "module"}`: every `.ts` under `src/` is an ES module (for Node and for `tsc`) |
-| `src/lib.ts` | Shared library, which replaced the bash `hooks/_lib.sh` (config with `config.local.json` merged, branch globs, secret shapes, `normpath`/`fsPath` (Git Bash `/c/x` form for matching, native `C:/x` for `fs`), `git()` and other `spawnSync` calls with argument arrays (a Windows `.cmd`/`.bat`, npm's `claude.cmd`, through `cmd.exe` with quoted arguments: `cmdShim()`; never `shell: true`), `gitBash()` (the bash a command string or a non-node bin runs in: `AK_BASH`, else Git Bash on Windows, never the WSL launcher), processes per OS (`procSource()`: `/proc` and `ss` on Linux, `lsof` and `ps` on macOS, `netstat` and PowerShell on Windows, where no other process's cwd, environment or start time can be read), `deny`/`ask`/`context` output, the dispatcher; unit tests in `tests/ts/`, gate `ts-unit`). Identical in every plugin: edit `scripts/lib.canonical.ts`, then copy it over every `plugins/*/src/lib.ts` (gate `lib-identical`) |
+| `src/lib.ts` | Shared library, which replaced the bash `hooks/_lib.sh` (config with `config.local.json` merged, branch globs, secret shapes, `normpath`, `git()` and other `spawnSync` calls with argument arrays (never `shell: true`), `bashBin()` (the bash a command string or a non-node bin runs in: `AK_BASH`, else `bash`), processes per OS (`procSource()`: `/proc` and `ss` on Linux, `lsof` and `ps` on macOS), `deny`/`ask`/`context` output, the dispatcher; unit tests in `tests/ts/`, gate `ts-unit`). Identical in every plugin: edit `scripts/lib.canonical.ts`, then copy it over every `plugins/*/src/lib.ts` (gate `lib-identical`) |
 | `src/shell.ts` | ak-guard only: the shell-command tokenizer every guard reads a Bash command through (`read()`) |
 | `src/hooks/main.ts` | The plugin's check table: `{ "<check>": { events: [...], run } }`, in hooks.json order |
 | `src/hooks/<check>.ts` | One check; line 1 a `//` comment, lines 2–4 the header (event, matcher, decisions, `writes:`, switch) as `//` lines (gate `hook-headers`; the runner reads `writes:`) |
@@ -32,12 +32,10 @@ about as fast as plain JavaScript.
 { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/main.mjs", "<event>", "<check>"], "timeout": 10 }
 ```
 
-Exec form (`args` present) spawns `node` straight from PATH with no shell on any OS, so Windows needs neither Git
-Bash nor PowerShell for it, and Claude Code substitutes `${CLAUDE_PLUGIN_ROOT}` into each `args` element as a plain
-string (no quoting, a space in the path is safe); `node.exe` is a real executable, which exec form requires on
-Windows. Claude Code also exports `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` to the hook in
-both forms. A shell-form command would run under `sh -c`, Git Bash on Windows, or PowerShell where Git Bash is
-missing. Source: Claude Code hooks reference, "Exec form and shell form" and the command hook fields
+Exec form (`args` present) spawns `node` straight from PATH with no shell, and Claude Code substitutes
+`${CLAUDE_PLUGIN_ROOT}` into each `args` element as a plain string (no quoting, a space in the path is safe). Claude
+Code also exports `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` to the hook in both forms. A
+shell-form command would run under `sh -c`. Source: Claude Code hooks reference, "Exec form and shell form" and the command hook fields
 (https://code.claude.com/docs/en/hooks; `claude plugin validate --strict` accepts it on 2.1.139 and later).
 
 `runHooks()` reads stdin
@@ -77,6 +75,6 @@ JavaScript) and ak-quality's `ak-context-audit` (Python 3).
 ## Fixtures
 
 - `node scripts/run-hook-fixtures.ts [--root DIR] [--self-test | --mutate | --red-on-base REF] [case.json | dir ...]`
-  (gates `hook-tests` and `hook-mutate`, on Linux, macOS and Windows): every fixture, bins included, with validation,
+  (gates `hook-tests` and `hook-mutate`, on Linux and macOS): every fixture, bins included, with validation,
   decision rules and sweeps, the `$HOME` and `${TMPDIR}` write checks, `AK_HOOK_SHARD`, coverage and entry checks
-  (`tests/README.md`). Setup lines run in bash (Git Bash on Windows; `AK_BASH` overrides).
+  (`tests/README.md`). Setup lines run in bash (`AK_BASH` overrides).

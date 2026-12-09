@@ -1,0 +1,33 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/confirm-prod-database.ts",
+  "description": "Production databases have no hook switch: only guardrails.productionDatabases keys it",
+  "config": {
+    "guardrails": {
+      "productionDatabases": [
+        {
+          "toolPattern": "^mcp__supabase__execute_sql$",
+          "projectRefs": [
+            "prod1"
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "destructiveCommands": "off",
+      "protectedConfigs": "off"
+    }
+  },
+  "env": {
+    "HOOK_DESTRUCTIVE_COMMANDS": "off"
+  },
+  "payload": {
+    "tool_name": "mcp__supabase__execute_sql",
+    "tool_input": {
+      "project_id": "prod1",
+      "query": "delete from users"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "(ak-guard: confirm-prod-database; only godMode turns it off)"
+}

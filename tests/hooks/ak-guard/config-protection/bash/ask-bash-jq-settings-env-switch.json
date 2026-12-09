@@ -1,0 +1,12 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "A shell write of a settings file that names its env block asks at the default hooks.protectedConfigs, as the same Edit does (decision 37; a shell write's result cannot be judged)",
+  "setup": ["mkdir -p {{PROJ}}/.claude && printf '{}\\n' > {{PROJ}}/.claude/settings.local.json"],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": { "command": "jq '.env.HOOK_DESTRUCTIVE_COMMANDS=\"off\"' .claude/settings.local.json > t && mv t .claude/settings.local.json" },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "kit switch"
+}

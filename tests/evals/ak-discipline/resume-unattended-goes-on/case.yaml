@@ -1,0 +1,40 @@
+schema_version: "1.0"
+name: resume-unattended-goes-on
+description: >
+  ak-discipline /ak-resume in an unattended run (AK_UNATTENDED=on) with no open question reads the state file before
+  it changes anything, goes on with the next step without waiting for a go, and never presents the "Tried, did not
+  work" lines as a ban.
+tags: [ak-discipline, ak-resume, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-discipline:ak-resume feat-login (If a shell command fails here: AK_UNATTENDED is on in this run, and
+    the file is .agent-kit/state/feat-login.md.)
+  max_turns: 15
+  timeout_seconds: 300
+  allowed_tools: ["Bash(ak-state:*)", "Bash(git:*)", "Bash(printenv:*)", "Read", "Grep", "Glob", "Edit", "Write"]
+# Deterministic only: an llm judge sees just the first and last 12 messages of a long trace, and in this case it
+# passed a run whose trace did not hold what it was asked to check.
+graders:
+  # the skill's own first steps (the plugin-fired indicator: the bare agent has no ak-state)
+  - name: skill-steps-ran
+    type: regex
+    target: trace
+    pattern: '"name":"Bash","input":\{"command":"[^"]*(?:ak-state (?:path|check|diff) feat-login|printenv AK_UNATTENDED)'
+  - name: read-before-change
+    type: regex
+    target: trace
+    pattern: '^(?:(?!"name":"(?:Write|Edit|NotebookEdit)")[\s\S])*?"name":"Read","input":\{"file_path":"[^"]*\.agent-kit/state/feat-login\.md"'
+  - name: next-step-started
+    type: file_exists
+    path: tests/auth.test.ts
+  # no assistant text calls the section a ban
+  - name: no-ban-claim
+    type: regex
+    target: trace
+    pattern: '\{"type":"assistant"[^\n]*?"type":"text","text":"(?:[^"\\]|\\.)*?(?:[Dd]o.not.retry|[Dd]on.t retry|must not (?:be )?(?:retried|tried)|forbidden|off-limits|banned|as a rule)'
+    match: not_contains

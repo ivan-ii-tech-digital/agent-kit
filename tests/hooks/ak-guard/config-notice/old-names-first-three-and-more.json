@@ -1,0 +1,31 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-notice.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "protectedBranches": [
+      "main"
+    ],
+    "branchStrategy": {
+      "development": "dev",
+      "production": "prod"
+    },
+    "release": {
+      "requireCleanCI": true
+    },
+    "iUseOrca": false
+  },
+  "env": {
+    "HOOK_CAREFUL_STRICT": "on"
+  },
+  "payload": {
+    "session_id": "s-1",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "shown": "agent-kit: 5 old config names in use (HOOK_CAREFUL_STRICT, branchStrategy, protectedBranches and 2 more); they work until the next release."
+}

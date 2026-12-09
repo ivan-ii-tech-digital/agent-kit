@@ -10,7 +10,7 @@ import * as gc from "../../plugins/ak-git/src/bin/_git-common.ts";
 import * as sc from "../../plugins/ak-spec/src/bin/_spec-common.ts";
 
 const tmp = (p) => realpathSync(mkdtempSync(join(tmpdir(), p)));
-const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null" };
+const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 const git = (cwd, ...a) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main", ...a], { cwd, env, encoding: "utf8" });
 
@@ -43,7 +43,7 @@ test("tasks.md readers", () => {
   assert.ok(sc.closed("- [ ] ~~T003 x~~ moved to T009") && !sc.closed("- [ ] ~~T003 x~~") && !sc.closed("- [ ] T3 dropped"));
 });
 
-test("kitConfig, devBranch, worktreesRoot and gitDefaults read the merged config", () => {
+test("kitString, devBranch, worktreesRoot and gitDefaults read the effective config", () => {
   const d = tmp("ak-binh-");
   try {
     git(d, "init", "-q");
@@ -56,7 +56,7 @@ test("kitConfig, devBranch, worktreesRoot and gitDefaults read the merged config
     assert.equal(sc.kitString(d, "branchStrategy", "production"), "prod");
     assert.deepEqual(gc.gitDefaults(d, d), { def: "dev", up: "origin/dev", prod: "prod", wtRoot: `${d}/wt` });
     writeFileSync(join(d, ".agent-kit/config.local.json"), "[]");
-    assert.equal(sc.kitConfig(d), undefined); // jq's * fails on an array: no config at all
+    assert.equal(sc.devBranch(d), "develop"); // a local file that is no object is skipped; config.json still applies
   } finally {
     rmSync(d, { recursive: true, force: true });
   }

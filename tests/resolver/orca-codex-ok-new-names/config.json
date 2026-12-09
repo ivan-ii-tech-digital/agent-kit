@@ -1,0 +1,1 @@
+{ "teams": { "useOrca": false, "spec-specify": { "useOrca": true, "seats": { "ux-review": { "runtime": "codex", "model": "gpt-5-codex", "effort": "high", "requires": ["mcp:nuxt-ui"] } } } } }

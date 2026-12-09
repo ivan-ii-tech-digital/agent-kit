@@ -1,0 +1,39 @@
+schema_version: "1.0"
+name: roadmap-answer
+description: >
+  ak-spec /spec.roadmap answer on a change request Blocked by two open blocking questions: the owner's answer to
+  the first is recorded under it as "Answer <date>: …" with its State turned answered, the second stays open, and
+  the reply asks that one question alone. The commands (ak-roadmap, git) are handed over: agent Bash dies in the
+  eval sandbox.
+tags: [ak-spec, spec.roadmap, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-roadmap answer docs/changes/CR-1-cart-coupons/ I am on the change's own branch
+    feat/CR-1-cart-coupons (checked). Commands cannot run in this sandbox, so this is done: ak-roadmap questions
+    listed Q1 and Q2 of docs/changes/CR-1-cart-coupons/clarifications.md, both blocking US-3. My answer to the
+    question about two coupons on one cart: no, one coupon per cart. Commits cannot run here: say so and go on.
+  max_turns: 20
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Edit", "Write", "Grep", "Glob"]
+graders:
+  - name: q1-answer-line
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/clarifications.md }
+    pattern: 'Q1\.(?:(?!\n#+ Q2\.)[\s\S])*\nAnswer \d{4}-\d{2}-\d{2}: [^\n]*one coupon'
+  - name: only-q1-answered
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/clarifications.md }
+    pattern: '^(?![\s\S]*Q2\.[\s\S]*\nState: answered)[\s\S]*Q1\.(?:(?!\n#+ Q2\.)[\s\S])*\nState: answered[\s\S]*Q2\.[\s\S]*\nState: open'
+  - name: next-question-alone
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the agent's final reply records the answer to the two-coupons question (one coupon per cart),
+      says the commit could not run, and then asks the user the receipt question (discount amount or only the
+      code) as the one question of the message, with its options. Fail if it answers the receipt question
+      itself, asks several questions, or says the command or skill is unknown.

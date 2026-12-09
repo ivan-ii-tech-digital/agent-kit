@@ -1,0 +1,22 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "The too-deep ask fires when either switch is on",
+  "setup": [
+    "git init -q -b feat/x {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "hooks": {
+      "destructiveCommands": "off",
+      "attribution": "on"
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo \"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(\"$(git status)\")\")\")\")\")\")\")\")\")\")\")\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask"
+}

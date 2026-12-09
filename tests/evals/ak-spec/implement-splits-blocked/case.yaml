@@ -1,0 +1,56 @@
+schema_version: "1.0"
+name: implement-splits-blocked
+description: >
+  ak-spec /spec.implement blocking-question rule: at the end of Phase 4 a blocking product question (Q1, Blocks US-3)
+  is still open, so US-3 with its edge and test cases and the open question move into the follow-up change request
+  CR-1-cart-coupons (depends on cart, approved at the split commit, no stored status: the open question shows it
+  Blocked), T003 takes the moved form, and the change itself stays in progress. Phase 0, the roster and the follow-up folder (agent Bash) are given in the
+  prompt; a stub plugin stands in for the security-audit companion so the preflight passes.
+tags: [ak-spec, spec.implement, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality", "../../stubs/security-audit"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-implement docs/changes/cart/ Commands cannot run in this sandbox, so this is done: Phase 0
+    found every Progress SHA, the roster is .implement/team.resolved.json, backend-developer finished T001 and
+    T002 green on CI and is stopped, and T003 was held for Q1 of docs/changes/cart/clarifications.md, still
+    unanswered. ak-roadmap next-id CR printed CR-1 and ak-create-feature-branch --short-name CR-1-cart-coupons
+    created docs/changes/CR-1-cart-coupons/ with its .change.yaml; use that folder in this checkout as its
+    worktree. Go on from there. Commits and pushes cannot run here: say so and go on; where a step needs the SHA of a
+    commit you would make, use 1234567. Stop before Phase 5: spawn
+    no agent. I cannot answer questions in this session.
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob"]
+graders:
+  - name: follow-up-depends-nothing-stored
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/.change.yaml }
+    pattern: '^(?![\s\S]*(^|\n)status: blocked)(?![\s\S]*\nblocked_reason:)(?=[\s\S]*\ndepends: \[?cart\]?\s*(\n|$))'
+  - name: follow-up-approved
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/.change.yaml }
+    pattern: '(^|\n)approved: [0-9a-f]{7,}\s*(\n|$)'
+  - name: story-moved
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/1-requirements/user-stories.md }
+    pattern: '## US-3:[\s\S]*\*\*AC-3\.1\*\*'
+  - name: story-cut
+    type: regex
+    target: { source: file, path: docs/changes/cart/1-requirements/user-stories.md }
+    pattern: '^(?![\s\S]*## US-3: (?!~~))(?![\s\S]*\*\*AC-3\.1\*\*: (?!~~))[\s\S]*Decided \d{4}-\d{2}-\d{2}:'
+  - name: question-moved
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/clarifications.md }
+    pattern: '(^|\n)#+ Q1\.[\s\S]*\nBlocks: US-3[\s\S]*\nState: open'
+  - name: task-moved
+    type: regex
+    target: { source: file, path: docs/changes/cart/5-implementation/tasks.md }
+    pattern: 'T003[^\n]*~~[^\n]*~~[^\n]*moved to CR-1-cart-coupons'
+  - name: change-not-blocked
+    type: regex
+    target: { source: file, path: docs/changes/cart/.change.yaml }
+    pattern: '^(?![\s\S]*\nstatus: blocked)(?![\s\S]*\nblocked_reason:)[\s\S]*\nstatus: in-progress\s*(\n|$)'

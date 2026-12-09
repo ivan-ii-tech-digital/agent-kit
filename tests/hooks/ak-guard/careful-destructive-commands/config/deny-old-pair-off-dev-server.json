@@ -1,0 +1,30 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "Dev servers sit outside HOOK_CAREFUL",
+  "setup": [
+    "git init -q -b feat/x {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "guardrails": {
+      "devServers": {
+        "commands": [
+          "pnpm dev"
+        ]
+      }
+    }
+  },
+  "env": {
+    "HOOK_CAREFUL": "off",
+    "HOOK_CAREFUL_STRICT": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "pnpm dev"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "(ak-guard: dev servers; hooks.devServers: \"off\" to disable)"
+}

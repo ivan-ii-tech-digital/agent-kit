@@ -44,6 +44,7 @@ Ask of every test the change adds or relies on:
 - **Cold-start twin:** a stateful feature is tested on its first-ever run and on a re-run.
 - **Status × operation grid:** every operation is tested in every status.
 - **Contract drift:** a claim that code "replicates X" has a test comparing it with X.
+- **Loosened assertions:** an assertion the change makes weaker is a finding: a weaker matcher (`toEqual(42)` → `toBeDefined()`), a removed `expect` or `assert`, a widened tolerance (`abs=0.01` → `abs=1`). A tightened or unchanged assertion is none. (ak-quality's weakened-tests check reports deleted tests and skip/only markers, not these.)
 - **End-to-end tests:** scenarios listed first in product language; drive the app as a user does and assert the visible outcome; wait on conditions, never durations; each test creates its own data and fails for one reason; new tests run twice, and flakiness is fixed at its cause, never with retries.
 - A test that exposes an app bug is never marked as an expected failure: the bug is fixed (`fixing-found-bugs`) and the test stays as the regression check it names.
 

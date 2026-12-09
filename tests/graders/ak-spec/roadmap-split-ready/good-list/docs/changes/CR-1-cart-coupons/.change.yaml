@@ -1,0 +1,6 @@
+schema: baux-pipeline
+description: "CR-1: cart coupons, split from EP-1"
+branch: feat/CR-1-cart-coupons
+status: planning
+depends: [EP-1]
+created: 2026-12-08T09:00:00Z

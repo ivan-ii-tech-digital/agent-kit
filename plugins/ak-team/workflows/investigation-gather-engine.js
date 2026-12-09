@@ -78,7 +78,7 @@ const findingsSchema = (outputs) => ({
 const scope = `Scope: the feature described in ${target}/1-requirements/scope.md (read it first, then the other docs in 1-requirements/ and 2-design/).`;
 const promptFor = (a, earlier) =>
   [
-    `You are ${a.agent}, an Architect investigating the codebase. First read .agent-kit/stack.md and .agent-kit/product.md if present, then these files in order:`,
+    `You are ${a.agent}, an Architect investigating the codebase. .agent-kit/product.md, .agent-kit/stack.md and the project's constitution reach you through the root CLAUDE.md's imports; read one yourself only when it is not in your context (a CLAUDE.md that does not import it). Read these files in order:`,
     ...(a.readFirst || []).map((f) => `  ${f}`),
     `  ${a.roleFile}`,
     `  ${a.instructionsFile}`,

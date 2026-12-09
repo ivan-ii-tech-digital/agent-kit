@@ -14,25 +14,29 @@ reorder or rewrite anything already there. Run no `claude plugin` command yourse
 ## 0. Required tools
 
 Run `"${CLAUDE_PLUGIN_ROOT}/bin/ak-doctor" --tools` (only the required-tool lines, no network).
-If any line is not `ok`, show those lines first, under the heading **Install before using
-agent-kit**, with each line's install command. Hooks fail open without them, so the kit looks set up but
-guards nothing (setup.md §1). Then go on: steps 1–4 need only Node.js (`ak-init-apply`
+If any line is not `ok` (`warn` included), show first, with no other heading for these lines: the heading **Install
+before using agent-kit**; then every such line exactly as the doctor printed it, in its order, in one code block; then
+each line's install command or fix. Hooks fail open without the tools, so the kit looks set up but guards nothing
+(setup.md §1). Then go on: steps 1–4 need only Node.js (`ak-init-apply`
 runs on it).
 
 ## 1. Ask
 
 Before asking, run `"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply" --print-branches` (it writes nothing): its
 `development <branch|->` and `production <branch|->` lines are the branch proposal, read from `origin`
-(`origin/HEAD`, else the remote's HEAD; production is a separate `main` or `master` on origin). Then build
-the quality-gate proposal (below). Ask all in one `AskUserQuestion` call, the recommended answer first:
+(`origin/HEAD`, else the remote's HEAD; production is a separate `main` or `master` on origin). Also run
+`"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply" --print-review` (it writes nothing): its one line
+`review offer|exists|none|all-missing <paths…>` says whether to offer REVIEW.md. Then build
+the quality-gate proposal (below) and run the dependency audit offer (below). Check the question tool's current
+limits first, then ask in `AskUserQuestion` calls of at most 4 questions, the recommended answer first:
 
 - **Bundles** (multi-select) beyond `ak-core`, which every project gets: `ak-team` (agent teams),
   `ak-spec` (spec pipeline), `ak-startup` (business decisions; brings `ak-team`). None is a valid answer.
-- **Branch strategy** (only when `.agent-kit/config.json` has no `branchStrategy`): recommended
+- **Branch strategy** (only when `.agent-kit/config.json` sets no `git.branches.development`): recommended
   `development = <development>` (work starts from it, PRs target it) and, when the production line is not
   `-`, `production = <production>` (releases promote to it). Development `-` (no origin): ask which branch
   work starts from, default the current branch. Without the key the kit takes `origin/HEAD`, else the first
-  `protectedBranches` name, else `main`.
+  `git.branches.protected` name, else `main`.
 - **Protected branches**: default the development and production branches from the line above (both, for
   example `["develop", "main"]`), else `["main"]`; the user may name others.
 - **Quality gates** (only when `.agent-kit/config.json` is absent or its `qualityGates.ci` is absent or
@@ -41,9 +45,32 @@ the quality-gate proposal (below). Ask all in one `AskUserQuestion` call, the re
 - **stack.md** (only when `.agent-kit/stack.md` is absent): write the detected draft, or the empty
   template. Before asking, build the draft (below) and show it whole in one code block, marked
   `dry run: nothing written yet`.
+- **REVIEW.md** (only when the probe says `offer`): label `REVIEW.md`, help `Review rules built from your
+  review.pathChecklists files, for /code-review and Code Review. Written once; yours to edit. It is a committed
+  file: anyone who can read the repository, and the Code Review service, reads it.`; options
+  `Write it (recommended)` / `Skip`. On a project without the managed Code Review service (a GitLab project, or no
+  GitHub app), the help still holds: local `/code-review` follows it through the `CLAUDE.md` pointer line.
 - **Constitution** (only when `docs/constitution.md` is absent): create it from the kit template, the
   project's binding rules that every agent loads through `CLAUDE.md`, or skip. Default: skip; never create
   it without a yes.
+- **Audit** (only when the offer printed an `options` line): asked once, in its own question, never in the
+  quality-gate proposal; the options are exactly the `option` lines, in their order, each label with its
+  description. A run whose answers do not mention the audit takes the first (recommended) option and goes on.
+
+### The dependency audit offer
+
+Run `"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply" --print-audit --branch <development>` (`--branch` only when the
+branch line is not `-`), plus `--ci-audit '<file>|<job>|<run line>'` for every CI job, any trigger, whose run line
+calls `npm audit`, `pnpm audit`, `yarn audit`, `yarn npm audit`, `pip-audit`, `safety`, `govulncheck`,
+`cargo audit`, `osv-scanner`, `trivy` or `snyk test` (directly or through a `package.json` script), uses
+`actions/dependency-review-action`, or includes GitLab's `Dependency-Scanning` template; a commented-out line and
+Dependabot or Renovate config do not count. It writes nothing. A `js-choice <a>,<b>` line: first ask one question,
+header `JS audit`, which lockfile's package manager to audit, then re-run with `--js <answer>`. Show its dry-run
+block whole in one code block (from `Dependency audit — dry run` to the check's closing brace), then ask `Audit`:
+"Add a dependency audit? It runs <command> in CI on pull requests, pushes to <development> and daily at 06:17
+UTC, and as the "audit" check in /check-all." (GitLab: merge requests, and daily once you add a pipeline
+schedule). Relay its `dependency audit:` and `skipped` lines as printed, in English whatever the conversation
+language; the question may follow the user's language.
 
 ### The quality-gate proposal
 
@@ -57,7 +84,9 @@ setup steps (checkout, cache, dependency install, tool setup actions). Not mirro
 reason: security-scan templates (`Security/SAST`, `Secret-Detection`, `Dependency-Scanning`, CodeQL),
 deploy, release and publish jobs, and jobs that need CI variables or secrets (`$CI_*` beyond the pipeline
 source, `secrets.*`, cloud credentials) or service containers. No CI config, or nothing local-runnable: the
-proposal is `[]`. Guess nothing: every gate's command is in the CI file.
+proposal is `[]`. Guess nothing: every gate's command is in the CI file. A mirrored job that runs an audit
+command (the offer's list below) carries `"network": true`. The one exception: the dependency audit check's
+command comes from the lockfile (`ak-init-apply`), not the CI file, and it is not in this block.
 
 ### The stack.md draft
 
@@ -77,11 +106,11 @@ runner's own filter (for example vitest or jest `-t "<name>"`, pytest `-k "<name
 
 For each file below: if it exists, leave it untouched and report `skipped <path> (exists)`;
 otherwise create it with the Write tool and report `created <path>`. Never write `.agent-kit/` files
-through a shell heredoc, redirect or `mv`: with `HOOK_CONFIG_PROTECTION_STRICT=on` every shell write to
-`.agent-kit/config.json` asks, which blocks a headless run; the Write and Edit tools pass for an
+through a shell heredoc, redirect or `mv`: every shell write to
+`.agent-kit/config.json` asks (config-protection, at every `hooks.protectedConfigs` value), which blocks a headless run; the Write and Edit tools pass for an
 addition.
 
-`.agent-kit/config.json` — `protectedBranches` = the answer from step 1 (default `["main"]`, shown
+`.agent-kit/config.json` — `git.branches.protected` = the answer from step 1 (default `["main"]`, shown
 below); `qualityGates.ci` = the confirmed quality-gate proposal (`[]` when none). The branch strategy is
 not written here: step 3 adds it. When the file exists and its `qualityGates.ci` is absent or empty, add
 the confirmed gates with the Edit tool (report `merged .agent-kit/config.json qualityGates.ci`), nothing
@@ -89,7 +118,7 @@ else:
 
 ```json
 {
-  "protectedBranches": ["main"],
+  "git": { "branches": { "protected": ["main"] } },
   "qualityGates": { "ci": [] }
 }
 ```
@@ -175,16 +204,23 @@ Run, with the bundles from step 1 as a comma list inside the quotes (`--bundles 
 (`<development>` or `<development>,<production>`; leave `--branches` out otherwise):
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply" --bundles "<csv>" --branches <development>[,<production>]; echo "exit=$?"
+"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply" --bundles "<csv>" --branches <development>[,<production>] --review; echo "exit=$?"
 ```
 
-It adds only, and prints one `created|skipped|merged|stopped <what>` line per step:
+`--review` goes last, and only when step 1 offered REVIEW.md and the user chose `Write it`.
+
+When step 1 asked `Audit`, add `--audit <both|workflow|check|skip>` (`... and check` both, `... only` workflow,
+`Check only` check, `Skip` skip) and the `--js` and `--ci-audit` flags `--print-audit` took. It writes the ak-git
+template with only its FILL-IN values filled and appends the check last; without `--branches` it reads the
+development branch from `.agent-kit/config.json`.
+
+It adds only, and prints one `created|skipped|merged|stopped <what>` line per step (and `remind` lines for step 5):
 
 - `.gitignore` gets `.agent-kit/config.local.json` (per-machine overrides), `.agent-kit/state/` (the
   `/ak-save` files), `.claude/worktrees/` (agent worktrees) and, with `ak-startup`, `docs/business/raw/`
   appended when `git check-ignore` says they are not ignored yet; nothing else in the file changes.
-- `.agent-kit/config.json` gets `branchStrategy` `{"development": ..., "production": ...}` from
-  `--branches`, only when the file has no `branchStrategy` key.
+- `.agent-kit/config.json` gets `git.branches` `{"development": ..., "production": ...}` from
+  `--branches`, merged into its `git` object, only when the file sets no development branch (new or old name).
 - `.claude/settings.json`: `enabledPlugins` true for `ak-core@agent-kit` and each bundle (`ak-spec` and
   `ak-startup` bring `ak-team`), and with `ak-team` `env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: "1"`. An
   absent file is created; a present one is deep-merged with the existing values winning. It never adds
@@ -194,25 +230,44 @@ It adds only, and prints one `created|skipped|merged|stopped <what>` line per st
   attribution in a kit project, setup.md §5), replacing the key's old value, which the line shows.
 - With `ak-spec`, the archive guard (agents read archived spec work only through `ak-archive show`,
   setup.md §5): `Read(/docs/archive/**)` appended to `permissions.deny`, and `docs/archive/.ignore` (`*`).
+- `REVIEW.md` at the root, with `--review`: built by the bin from the `review.pathChecklists` files (one heading,
+  a visible "written once" line, each checklist under its glob, its headings moved two levels down), created once
+  and never rewritten: `created REVIEW.md`, one `left out <path> (<reason>)` line per checklist it could not use,
+  or `skipped REVIEW.md (<why>)` (`declined` without `--review`, `exists`, no checklists) or `stopped REVIEW.md: <why>`.
+  Never write or edit REVIEW.md with Write or Edit; if the shell cannot run `ak-init-apply`, say so and skip
+  REVIEW.md.
 - `CLAUDE.md` (created when absent) gets the context imports `@.agent-kit/product.md`,
   `@.agent-kit/stack.md` and, when `docs/constitution.md` exists, `@docs/constitution.md`, under the
   heading `## agent-kit context imports`, appended after the user's text. It also writes the memory-placement rule (the `rule` constant in `ak-init-apply`: `Memory: every memory written while working on
   this project goes into this project's memory folder, …`) above the imports, shown as `+rule` in the out line, never twice (also
   not when it is already there as a `- ` bullet or in `.claude/CLAUDE.md`). A line already in `CLAUDE.md` or
-  `.claude/CLAUDE.md` is never added again; a re-run puts a new line in the block. So the main session,
+  `.claude/CLAUDE.md` is never added again; a re-run puts a new line in the block. While `REVIEW.md` exists it also
+  writes the pointer line ``Reviews, `/code-review` included, follow `REVIEW.md` at the repository root.``
+  (`+review`), never an `@REVIEW.md` import. So the main session,
   every subagent and every workflow agent load the project context, not only the team seats.
 
-A `stopped` line with exit 2 means `.claude/settings.json` is not a valid JSON object: it was left
-exactly as it is. Relay the line (fix it by hand, then re-run `/ak-init`) and go on to step 4; never
-rewrite or "repair" the file. Relay a `merged` line's `kept false` part too: the project's value won,
+Exit 2 comes with a `stopped <file>` line. `stopped .claude/settings.json` means it is not a valid JSON object: it
+was left exactly as it is. Relay the line (fix it by hand, then re-run `/ak-init`) and go on to step 4; never
+rewrite or "repair" the file. A `stopped` line naming a dependency audit file or `.agent-kit/config.json` says
+its own reason and fix: relay it as printed. Relay a `merged` line's `kept false` part too: the project's value won,
 and the user flips it by hand if they mean it.
+
+## 3b. Branch guard
+
+Only when `.agent-kit/config.json` now protects a branch (`git.branches.protected`, `.development` or
+`.production`) and `ak-branch-guard` (ak-git's bin) is on PATH; otherwise skip this step without a word. Ask
+one question, header `Branch guard`: "Install git hooks that keep the protected branches protected even when
+the Claude Code guards are off (god mode, another tool, a plain terminal)?"; options `Install (recommended)`
+/ `Skip`. On `Install`, run `ak-branch-guard install; echo "exit=$?"` from the project root and relay its
+lines. Exit 1 names a hook it did not write: relay it; never move, overwrite or delete that hook yourself.
+A run whose answers do not mention the branch guard skips it (it changes the repository's git hooks).
 
 ## 4. Print the install commands
 
 Print, for the user to run in a shell (user scope; never `--scope project`):
 
 ```bash
-claude plugin marketplace add II-Tech-Ivan-Ivanov/agent-kit
+claude plugin marketplace add ivan-ii-tech-digital/agent-kit
 claude plugin install ak-core@agent-kit
 ```
 
@@ -238,4 +293,6 @@ squash line means no GitHub origin, no `gh` or offline. On a GitLab project poin
 
 End with the list of created / skipped / merged files and remind the user to commit
 `.agent-kit/` (without `config.local.json` and `state/`), `.claude/settings.json`, `.gitignore`, `CLAUDE.md`,
-`docs/constitution.md` when it was created, and, with `ak-spec`, `docs/archive/.ignore`.
+`docs/constitution.md` when it was created, and, with `ak-spec`, `docs/archive/.ignore`; and each dependency audit file a `created` line of step 3 named (`.github/workflows/dependency-audit.yml`, `.gitlab/dependency-audit.yml` with `.gitlab-ci.yml`), never one it did not. When the report says
+`created REVIEW.md`, name `REVIEW.md` in that list and add: `/code-review (Claude Code 2.1.333 or later) and Code
+Review read REVIEW.md from the default branch once it is merged there.` Then relay step 3's `remind` lines verbatim without the word `remind`.

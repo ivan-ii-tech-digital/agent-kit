@@ -1,0 +1,21 @@
+name: Assign issues
+
+# Public repository only (the export overlay lays this file in): every new issue is assigned to the maintainer, who
+# is the only account allowed to set assignees, so no issue waits unseen. It reads no issue text.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh issue edit "$NUMBER" --add-assignee ivan-ii-tech-digital

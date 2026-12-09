@@ -4,7 +4,7 @@
 // Exit 0: nothing unplanned; 1: the files, one per line; 2: usage or git error.
 import * as path from "node:path";
 import { git, run } from "../lib.ts";
-import { fileLine, filePath, pathGlobRe, taskLine } from "./_spec-common.ts";
+import { fileLine, pathGlobRe, taskLine } from "./_spec-common.ts";
 import { fail, isFile, lines, out, print, real, warn } from "./_spec-io.ts";
 
 const usage = (): never =>
@@ -50,15 +50,48 @@ for (const r of head ? [base, head] : [base]) {
 let change = real(path.join(path.dirname(tasks), ".."));
 change = change.startsWith(`${top}/`) ? `${change.slice(top.length + 1)}/` : "";
 
-// Paths the (selected) tasks name: `- Create|Modify|Delete <path>` lines under a task line.
+// entries(line): every path a `- Create|Modify|Delete` line names: each backticked span (else the bare words up to the
+// first one not ending in a comma), split at commas outside braces, each {a,b} expanded.
+function entries(line: string): string[] {
+  const spans = [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  let raw = spans;
+  if (!spans.length) {
+    const words = line.replace(/^\s*[-*]\s+[A-Za-z]+[\s:]+/, "").split(/\s+/);
+    const end = words.findIndex((x) => !x.endsWith(","));
+    raw = [words.slice(0, end < 0 ? words.length : end + 1).join(" ")];
+  }
+  const split = (x: string): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let cur = "";
+    for (const c of x) {
+      if (c === "{") depth++;
+      else if (c === "}") depth = Math.max(0, depth - 1);
+      if (c === "," && !depth) (out.push(cur), (cur = ""));
+      else cur += c;
+    }
+    return [...out, cur];
+  };
+  const brace = (x: string): string[] => {
+    const m = /\{([^{}]*)\}/.exec(x);
+    return m ? split(m[1]).flatMap((alt) => brace(x.slice(0, m.index) + alt + x.slice(m.index + m[0].length))) : [x];
+  };
+  return raw.flatMap(split).flatMap(brace).map((x) => x.trim().replace(/^\.\//, "").replace(/[.;]$/, "")).filter((x) => x && !x.startsWith("["));
+}
+
+// What the (selected) tasks name under a task line: a path, a folder (`dir/`: every file under it) or a glob.
 want += ",";
 const planned = new Set<string>();
+const plannedRe: RegExp[] = [];
 let id = "";
 for (const l of lines(tasks)) {
   if (taskLine(l)) id = /T[0-9]+/.exec(l)![0];
   else if (fileLine(l) && id && (want === "," || want.includes(`,${id},`))) {
-    const p = filePath(l);
-    if (p && !p.startsWith("[")) planned.add(p);
+    for (const p of entries(l)) {
+      if (p.endsWith("/")) plannedRe.push(new RegExp(pathGlobRe(`${p}**`)));
+      else if (/[*?]/.test(p)) plannedRe.push(new RegExp(pathGlobRe(p)));
+      else planned.add(p);
+    }
   }
 }
 
@@ -73,7 +106,7 @@ if (!head) changed += `\n${diff(["ls-files", "--others", "--exclude-standard"])}
 
 let found = 0;
 for (const f of [...new Set(changed.split("\n"))].sort()) {
-  if (!f || (change && f.startsWith(change)) || planned.has(f) || scopes.some((re) => re.test(f))) continue;
+  if (!f || (change && f.startsWith(change)) || planned.has(f) || [...plannedRe, ...scopes].some((re) => re.test(f))) continue;
   print(`${f}\n`);
   found = 1;
 }

@@ -1,6 +1,6 @@
 // node stray-listeners.mts [dir]: "<port>\t<pid>\t<cmd>\t<cwd>" per TCP listener whose cwd is this repo or one of its
 // worktrees, minus guardrails.devServers.ports and agent infrastructure (claude, codex); rc 1 when the OS cannot tell
-// (no listener list, or no process cwds: Windows). The stop gate (ak-quality) keeps its own filter: its worktree
+// (no listener list, or no process cwds). The stop gate (ak-quality) keeps its own filter: its worktree
 // semantics differ from "anything this session left".
 import * as fs from "node:fs";
 import { akConfig, at, cwds, git, listeners, procArgs, shellPwd } from "../../../src/lib.ts";

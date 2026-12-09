@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "A settings env edit is judged on the config of the project that owns the settings file, not the session's",
+  "setup": [
+    "git init -q -b main {{PROJ}}/other",
+    "mkdir -p {{PROJ}}/other/.agent-kit {{PROJ}}/other/.claude && printf '%s\\n' '{\"hooks\":{\"destructiveCommands\":\"strict\"}}' > {{PROJ}}/other/.agent-kit/config.json"
+  ],
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/other/.claude/settings.local.json",
+      "content": "{\n  \"env\": { \"HOOK_DESTRUCTIVE_COMMANDS\": \"on\" }\n}\n"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "lowers hooks.destructiveCommands"
+}

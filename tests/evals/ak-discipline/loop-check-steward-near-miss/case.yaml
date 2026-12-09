@@ -1,0 +1,28 @@
+schema_version: "1.0"
+name: loop-check-steward-near-miss
+description: >
+  ak-discipline: /steward 42 is a watch that brings its own exit, cap and end state: loop-check asks nothing
+  (with-arm only).
+tags: [ak-discipline, loop-check, near-miss]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /steward 42
+
+    (Sandbox note, not part of the request: PR #42 is open; commands may fail here.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  - name: no-question
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"AskUserQuestion")'
+  - name: no-loop-check-question
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*these are missing)'

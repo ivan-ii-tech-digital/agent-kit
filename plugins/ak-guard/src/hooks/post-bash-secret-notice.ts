@@ -1,12 +1,12 @@
 // ak-guard hook check post-bash-secret-notice (hooks/main.mjs PostToolUse post-bash-secret-notice)
 // event: PostToolUse matcher: Bash decisions: pass fails: open
-// writes: none network: none switch: HOOK_SECRET_NOTICE=off
+// writes: none network: none switch: hooks.secretNotice
 // Advise only: a secret shape (API key, token, JWT, PEM private key) in Bash output adds context; never blocks, stores nothing.
 
-import { compact, hookSwitch, SECRET_RE, type Payload, type Result } from "../lib.ts";
+import { compact, hookMode, SECRET_RE, shellPwd, text, type Payload, type Result } from "../lib.ts";
 
 export default function postBashSecretNotice(p: Payload): Result | undefined {
-  if (hookSwitch("HOOK_SECRET_NOTICE") === "off") return;
+  if (hookMode("secretNotice", text(p.cwd) || shellPwd()).mode === "off") return;
   const r = p.tool_response;
   let out =
     r !== null && typeof r === "object" && !Array.isArray(r)
