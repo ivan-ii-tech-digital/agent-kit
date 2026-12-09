@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--remove --landed keeps the worktree and says why when the sha is only local, only on another remote, or the fetch from origin fails (setup runs each and checks the folder and refs; the hook run afterwards is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git && git init -q --bare {{PROJ}}/.other.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git && git -C {{PROJ}} remote add other {{PROJ}}/.other.git",
+    "git -C {{PROJ}} push -q origin main && git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b merge-pr-42 {{PROJ}}/.claude/worktrees/t main && echo f > {{PROJ}}/.claude/worktrees/t/f && git -C {{PROJ}}/.claude/worktrees/t add f && git -C {{PROJ}}/.claude/worktrees/t -c user.name=t -c user.email=t@t commit -q -m f",
+    "echo g > {{PROJ}}/g && git -C {{PROJ}} add g && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m g",
+    "git -C {{PROJ}} merge -q --squash merge-pr-42 && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m 'f (#42)' && git -C {{PROJ}} rev-parse HEAD > {{PROJ}}/../sha",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/t --branch merge-pr-42 --landed $(cat {{PROJ}}/../sha)); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'not on origin' && test -d {{PROJ}}/.claude/worktrees/t && git -C {{PROJ}} rev-parse -q --verify refs/heads/merge-pr-42",
+    "git -C {{PROJ}} push -q other main && git -C {{PROJ}} fetch -q other",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/t --branch merge-pr-42 --landed $(cat {{PROJ}}/../sha)); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'not on origin' && test -d {{PROJ}}/.claude/worktrees/t",
+    "git -C {{PROJ}} push -q origin main && git -C {{PROJ}} remote set-url origin {{PROJ}}/.gone.git",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/t --branch merge-pr-42 --landed $(cat {{PROJ}}/../sha) 2>&1); rc=$?; echo \"$o\"; git -C {{PROJ}} remote set-url origin {{PROJ}}/.origin.git; test $rc = 1 && echo \"$o\" | grep -q 'git fetch origin failed' && test -d {{PROJ}}/.claude/worktrees/t && git -C {{PROJ}} rev-parse -q --verify refs/heads/merge-pr-42"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "primary (main): "
+}

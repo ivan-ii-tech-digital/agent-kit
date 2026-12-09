@@ -1,0 +1,14 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "An old HOOK_* name ranks below the project's hooks.* value, so adding it lowers nothing: no ask",
+  "config": { "hooks": { "destructiveCommands": "on" } },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.claude/settings.local.json",
+      "content": "{\n  \"env\": { \"HOOK_CAREFUL\": \"off\" }\n}\n"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

@@ -9,8 +9,6 @@ export function isExecutable(path: string): boolean {
 
 /** The first PATH entry holding an executable `name`, else undefined. */
 export function which(name: string): string | undefined {
-  for (const d of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    for (const n of [name, `${name}.exe`]) if (isExecutable(join(d, n))) return join(d, n);
-  }
+  for (const d of (process.env.PATH ?? "").split(delimiter).filter(Boolean)) if (isExecutable(join(d, name))) return join(d, name);
   return undefined;
 }

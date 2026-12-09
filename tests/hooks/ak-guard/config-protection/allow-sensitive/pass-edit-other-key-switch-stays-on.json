@@ -1,0 +1,29 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    },
+    "git": {
+      "branches": {
+        "protected": [
+          "main"
+        ]
+      }
+    }
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.agent-kit/config.json",
+      "old_string": "\"main\"",
+      "new_string": "\"main\",\n          \"develop\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

@@ -1,0 +1,31 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "A landed worktree whose ignored loop lock (.claude/scheduled_tasks.lock) names a dead pid is removed: the lock is stale",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "printf '.claude/scheduled_tasks.lock\\n' > {{PROJ}}/.gitignore",
+    "git -C {{PROJ}} add .gitignore",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b feat/x {{PROJ}}/.claude/worktrees/x main",
+    "echo y > {{PROJ}}/.claude/worktrees/x/f",
+    "git -C {{PROJ}}/.claude/worktrees/x add f",
+    "git -C {{PROJ}}/.claude/worktrees/x -c user.name=t -c user.email=t@t commit -q -m feat",
+    "git -C {{PROJ}} merge -q --ff-only feat/x",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "mkdir -p {{PROJ}}/.claude/worktrees/x/.claude && printf '%s' '{\"sessionId\":\"s1\",\"pid\":999999,\"acquiredAt\":1}' > {{PROJ}}/.claude/worktrees/x/.claude/scheduled_tasks.lock",
+    "find {{PROJ}}/.claude/worktrees/x -exec touch -t 200001010000 {} +"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "removed idle worktree"
+}

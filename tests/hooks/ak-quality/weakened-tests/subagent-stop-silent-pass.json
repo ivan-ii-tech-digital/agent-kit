@@ -1,0 +1,42 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/weakened-tests.ts",
+  "description": "SubagentStop (strict): neither a report nor a block; the lead's Stop reports.",
+  "setup": [
+    "git init -q -b develop {{PROJ}}",
+    "mkdir -p {{PROJ}}/.tmp",
+    "printf '.tmp/\\nwt/\\n.origin/\\n' > {{PROJ}}/.gitignore",
+    "mkdir -p \"$(dirname {{PROJ}}/tests/test_legacy.py)\" && printf '%s' 'def test_total():\n    assert 1\n\n\ndef test_tax():\n    assert 1\n' > {{PROJ}}/tests/test_legacy.py",
+    "mkdir -p \"$(dirname {{PROJ}}/tests/test_cart.py)\" && printf '%s' 'def test_add():\n    assert 1\n' > {{PROJ}}/tests/test_cart.py",
+    "mkdir -p \"$(dirname {{PROJ}}/src/cart.test.ts)\" && printf '%s' 'import { add } from \"./cart\";\n\nit(\"applies the coupon\", () => {\n  expect(add(1, 1)).toBe(2);\n});\n\nit(\"adds\", () => {\n  expect(add(1, 2)).toBe(3);\n});\n\nit(\"removes\", () => {\n  expect(add(2, -1)).toBe(1);\n});\n' > {{PROJ}}/src/cart.test.ts",
+    "mkdir -p \"$(dirname {{PROJ}}/pkg/cart_test.go)\" && printf '%s' 'package cart\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {}\n\nfunc TestTax(t *testing.T) {}\n' > {{PROJ}}/pkg/cart_test.go",
+    "mkdir -p \"$(dirname {{PROJ}}/src/cart.ts)\" && printf '%s' 'export const add = (a: number, b: number) => a + b;\n' > {{PROJ}}/src/cart.ts",
+    "mkdir -p \"$(dirname {{PROJ}}/README.md)\" && printf '%s' '# cart\n' > {{PROJ}}/README.md",
+    "git -C {{PROJ}} add -A",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m base",
+    "git init -q --bare -b develop {{PROJ}}/.origin",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin",
+    "git -C {{PROJ}} push -q origin develop",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} remote set-head origin develop",
+    "git -C {{PROJ}} switch -q -c feat",
+    "rm {{PROJ}}/tests/test_legacy.py"
+  ],
+  "config": {
+    "hooks": {
+      "weakenedTests": "strict"
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SubagentStop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}",
+    "agent_id": "a1"
+  },
+  "expect": "pass",
+  "shown": false,
+  "noContext": true
+}

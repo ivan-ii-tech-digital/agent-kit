@@ -3,15 +3,15 @@
 // findings, one per line; 2: usage error. Rules: the folder's `ak-roadmap check --cover` findings that are not open
 // work (unknown and duplicate ids, orphans, an AC or EC without a test case, and, once tasks exist, an open AC or EC
 // no task covers: uncovered); an empty edge-case group without `- none: <reason>`; template placeholders; and per
-// task of 5-implementation/tasks.md: a protected config or branch (guardrails.protectedConfigs, protectedBranches,
+// task of 5-implementation/tasks.md: a protected config or branch (guardrails.protectedConfigs, git.branches.protected,
 // read as ak-guard reads them), a plugin.json or marketplace.json edit, a file shared with another [P] task of its phase
 // (its ## heading), no Create/Modify/Delete line (a struck task needs none), "for now"/"stub"/"TODO" outside file paths
 // and `code`, and hook bypass words (HOOK_*=off, --no-verify, commit -n, core.hooksPath).
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { at, globRe, runBin } from "../lib.ts";
-import { fileLine, filePath, kitConfig, taskLine } from "./_spec-common.ts";
+import { akConfig, at, globRe, runBin } from "../lib.ts";
+import { fileLine, filePath, taskLine } from "./_spec-common.ts";
 import { fail, isDir, lines, out, print, real } from "./_spec-io.ts";
 
 const args = process.argv.slice(2);
@@ -26,7 +26,7 @@ const found: string[] = [];
 const row = (k: string, key: string, loc: string, msg: string) => found.push(`${k.padEnd(8)}${key}  ${loc}  ${msg}`);
 // strings(keys): kit_config's '.<keys>[]? | strings' — the string entries of that config list
 const strings = (...keys: string[]): string[] => {
-  const v = at(kitConfig(root), ...keys);
+  const v = at(akConfig(root), ...keys);
   return v && typeof v === "object" ? Object.values(v).filter((s): s is string => typeof s === "string") : [];
 };
 
@@ -131,9 +131,9 @@ const tasks = `${rel}/5-implementation/tasks.md`;
 if (fs.existsSync(tasks) && fs.statSync(tasks).isFile()) checkTasks(tasks);
 
 function checkTasks(file: string): void {
-  const branches = strings("protectedBranches").join("\n").replace(/\n+$/, "").toLowerCase();
+  const branches = strings("git", "branches", "protected").join("\n").replace(/\n+$/, "").toLowerCase();
   const B = branches === "" ? [] : branches.split("\n");
-  // a protectedBranches glob as a regex over branch characters (* and ? match / too, as ak-guard reads it)
+  // a git.branches.protected glob as a regex over branch characters (* and ? match / too, as ak-guard reads it)
   const g2re = (g: string): string => {
     let r = "";
     for (let i = 0; i < g.length; i++) {
@@ -159,6 +159,8 @@ function checkTasks(file: string): void {
   let par = false;
   let files = 0;
   let struck = false;
+  let text = ""; // the task's line and body, for the version rule
+  let manifests: [string, string][] = []; // [path, loc] of each plugin.json or marketplace.json it edits
   let sect = "";
   let n = 0;
   const owner = new Map<string, string>();
@@ -167,6 +169,12 @@ function checkTasks(file: string): void {
     if (!id) return;
     const d = desc.replace(/^(\s*\[[^\]]*\])*\s*/, "");
     if (!files && !struck && !/^(Verify|Run)\s/.test(d)) out("nofile", "no Create/Modify/Delete line: the task names no file", tl);
+    // a manifest edit is a version change only when the task's text names a version it does not rule out
+    // ("no `version` field changes" is a description-only edit)
+    const said = text.toLowerCase().replace(/`/g, "").replace(/\b(no|not|never|without)\b[^.;:)]*?\bversions?\b/g, "");
+    if (/\bversions?\b/.test(said)) for (const [p, loc] of manifests) row("version", id, loc, `edits ${p}: plugin versions move at release only`);
+    text = "";
+    manifests = [];
     id = "";
   };
   const body = (l: string, isfile: boolean) => {
@@ -210,8 +218,10 @@ function checkTasks(file: string): void {
       files = 0;
       struck = l.includes("~~");
       body(l, false);
+      text = l;
     } else if (id && /^\s+\S/.test(l)) {
       const isfile = fileLine(l);
+      text += `\n${l}`;
       body(l, isfile);
       if (!isfile) continue;
       files++;
@@ -219,8 +229,8 @@ function checkTasks(file: string): void {
       if (!p) continue;
       const loc = `${file}:${n}`;
       const base = p.slice(p.lastIndexOf("/") + 1);
-      if (base === "plugin.json" || base === "marketplace.json") row("version", id, loc, `edits ${p}: plugin versions move at release only`);
-      // Globs without a slash match the basename, with one the root-relative path (ak-guard config-protection.sh).
+      if (base === "plugin.json" || base === "marketplace.json") manifests.push([p, loc]);
+      // Globs without a slash match the basename, with one the root-relative path (ak-guard config-protection.ts).
       for (const g of globs) if (g && globRe(g).test(g.includes("/") ? p : base)) row("protect", id, loc, `${p} is a protected config (${g})`);
       const k = `${sect}\x1c${p}`;
       const o = owner.get(k);

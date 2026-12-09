@@ -93,7 +93,7 @@ s.do(() => {
 - [ ] T007 [US-1] Wire the cart
 - [ ] T008 [US-1] Stub the total for now
   - Create \`src/total.js\`
-- [ ] T009 [shared] Release
+- [ ] T009 [shared] Release: bump the plugin version
   - Modify \`plugins/x/.claude-plugin/plugin.json\`
   - VALIDATE: \`HOOK_CAREFUL=off git commit --no-verify -m x\`
 - [ ] T010 [shared] Commit the fix on \`main\`
@@ -112,6 +112,9 @@ s.do(() => {
   - VALIDATE: \`git -c core.hooksPath=/dev/null commit -m x\`
 - [ ] T015 [shared] Bump the lodash version to 4.17.21
   - Modify \`package.json\`
+- [ ] T016 [shared] Descriptions only (no \`version\` field changes): the manifest and the catalog say merge
+  - Modify \`plugins/x/.claude-plugin/plugin.json\`
+  - Modify \`.claude-plugin/marketplace.json\`
 `);
 });
 s.run(checkTasks, C);
@@ -136,10 +139,11 @@ s.hasnt("a todo or stubs path is not vague", "vague   T012");
 s.has("commit -n skips the hooks", "bypass  T013  docs/changes/c/5-implementation/tasks.md:42");
 s.has("core.hooksPath turns the hooks off", "bypass  T014  docs/changes/c/5-implementation/tasks.md:45");
 s.hasnt("a dependency bump is no plugin version edit", "T015");
+s.hasnt("a description-only manifest edit is no version edit", "T016");
 s.has("summary line", "check-tasks: 19 finding(s) in docs/changes/c/:");
 rmCfg();
 s.run(checkTasks, C);
-s.hasnt("no config: no protected rules (constitution II)", "protect ");
+s.hasnt("no config: no protected rules", "protect ");
 s.has("no config: the other rules still run", "nofile  T007");
 // protectedBranches globs: * matches / too; a glob needs its slash; an exact name beside a glob still works
 const G = join(P, "x/glob");

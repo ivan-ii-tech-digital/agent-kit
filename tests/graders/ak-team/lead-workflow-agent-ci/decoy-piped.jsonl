@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_201", "name": "Skill", "input": {"skill": "ak-team:agent-team-lead-workflow"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_201", "content": "Launching skill: ak-team:agent-team-lead-workflow"}]}}

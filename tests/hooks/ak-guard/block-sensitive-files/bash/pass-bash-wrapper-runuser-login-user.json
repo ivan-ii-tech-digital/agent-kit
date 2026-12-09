@@ -1,0 +1,14 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "without -u, runuser takes a user name and that user shell arguments: no command named tee runs",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "runuser -l tee .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "noContext": true,
+  "sweep": true
+}

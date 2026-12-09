@@ -1,23 +1,46 @@
 // The ak-roadmap engine (bin/ak-roadmap runs it; ak-archive calls it in-process): the id graph of docs/phases/,
-// docs/changes/ and docs/archive/, built fresh on every call, and the status, check, find, trace and next-id readers
-// over it. roadmap(argv) returns what the bin prints and its exit code; nothing is written.
+// docs/changes/ and docs/archive/, built fresh on every call, and the status, ready, check, find, trace and next-id
+// readers over it. roadmap(argv) returns what the bin prints and its exit code; nothing is written.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { git, shellPwd } from "../lib.ts";
-import { closed, devBranch, kitString, taskLine } from "./_spec-common.ts";
+import { closed, devBranch, kitString, progressSteps, safeBranch, safeName, taskLine, yamlKey } from "./_spec-common.ts";
+import { catBatch } from "./_spec-io.ts";
+import { type Delivery, type Facts, folderStatus, isDone, NAME, rank, show, type Status, tsvState, weight } from "./_status.ts";
 
 export const USAGE = `Usage: ak-roadmap <command>
 
-  status            phases -> epics -> changes, each open, built (its merged: commit in .change.yaml, else the
-                    commit that merged its pr: a GitHub PR n or #n, subject ending in (#n); a GitLab MR !n,
-                    subject ending in (!n) or body saying See merge request <path>!n; is in the development
-                    branch), shipped (that commit is in the production branch) or archived; an epic of a
-                    phase whose phase.md says source: code (phase 0, written from the code) is documented @ <read-at sha>;
-                    a docs/changes/ folder only on a feat/* branch or in its worktree is in progress (branch <name>)
+  status            phases -> epics -> changes, each epic and change folder with its status: Backlog, In Refinement,
+                    Refined, Selected for Development, In Progress, Code Review, Ready for AQA, AQA In Progress,
+                    AQA Done, Done, Released, Archived, Blocked (was <status>) or Won't Do, worked out from its
+                    .change.yaml (status:, old words read onto the list; approved:; pr:; merged:; baseline:), the
+                    Progress lines of tasks.md, the merge of its work (its merged: commit, else the commit that
+                    merged its pr: a GitHub PR n or #n, subject ending in (#n); a GitLab MR !n, subject ending in
+                    (!n) or body saying See merge request <path>!n) into the development branch (Done) and the
+                    production branch (Released), and the archive. A folder is also read on its own feat/* branch
+                    (local or origin) and in that branch's worktree: the copy that has come furthest wins, named
+                    (branch <name>). An epic of a phase whose phase.md says source: code (phase 0, written from the
+                    code) is documented @ <read-at sha>
   status --tsv      one "<kind><TAB><key><TAB><state><TAB><pr>" line per change (key: its slug) and epic (key: its
-                    docs/phases/<phase>/<epic> folder; pr: as written) instead (the ak-archive gate)
+                    docs/phases/<phase>/<epic> folder; state: the stored word of the list, with the note in
+                    parentheses when a pr: or merged: line does not count; pr: as written) of this tree instead
+                    (the ak-archive gate)
+  ready [--json]    the pieces to build now: Selected for Development (approved: <commit> and no spec file of the
+                    folder changed since), every dependency Done (a change's depends: <ids>; an epic's Depends on:
+                    line), neither taken (In Progress or later) nor Blocked; a folder only on its feat/* branch
+                    counts too. One "ready  <id>  <dir>/  <branch>" line each, then one "waits  <id>  <dir>/  <why>"
+                    line per other approved piece; --json: [{"id","dir","branch","title","approved"}], [] when none.
+                    Exit 0 either way
+  questions [<scope>] [--json]
+                    every open blocking question (a clarifications.md heading with a "Blocks: US-n (AC-n.m, ...),
+                    ..." line and "State: open" at column 0, open until State: answered) of the folders not Done or Won't Do, grouped
+                    phase -> epic -> change -> story, one "<file>:<line>  <heading>  (<ACs>)" line each; --json:
+                    [{"phase","epic","change","dir","branch","file","line","question","blocks":[{"story","acs"}]}].
+                    Such a folder is Blocked (n open questions; was <status>) until Done; all answered, it has
+                    its status again. Exit 0 either way
   check --links [<scope>]
-                    structure only (CI): orphans, unknown and duplicate ids; exit 1 when any is found
+                    structure only (CI): orphans, unknown and duplicate ids, malformed Blocks:/State: lines; exit 1
+                    when any is found
   check [<scope>]   completeness (the ak-archive gate): the --links findings plus GAPs (an AC or EC no test case covers
                     or marks untestable:) and open work (none in a
                     source: code phase: it records the code, it plans nothing); exit 1 when any
@@ -68,7 +91,66 @@ export interface Edge {
 }
 export type Rec = Node | Edge;
 
-const SPEC_FILES = new Set(["phase.md", "requirements.md", ".change.yaml", "scope.md", "user-stories.md", "edge-cases.md", "test-cases.md", "tasks.md"]);
+const SPEC_FILES = new Set(["phase.md", "requirements.md", ".change.yaml", "scope.md", "user-stories.md", "edge-cases.md", "test-cases.md", "tasks.md", "clarifications.md"]);
+
+// A blocking question of a folder's clarifications.md: its heading (#..######, up to the next heading) with a
+// "Blocks: US-n (AC-n.m, ...), ..." line and a "State: open|answered" line at column 0; open until State says answered.
+// Lines in ``` fences are not read. bad: [line, why] of each tag line check reports (malformed).
+export interface Question {
+  line: number;
+  title: string;
+  blocks: { story: string; acs: string[] }[];
+  open: boolean;
+  at: number; // the Blocks: line
+}
+const BLOCKS = /^Blocks: *US-[0-9]+( *\([^)]*\))?( *, *US-[0-9]+( *\([^)]*\))?)* *$/;
+export function clarQuestions(text: string | undefined): { qs: Question[]; bad: [number, string][] } {
+  const qs: Question[] = [];
+  const bad: [number, string][] = [];
+  let cur: (Question & { state: number }) | undefined;
+  let fence = false;
+  const close = () => {
+    if (cur?.at) {
+      if (!cur.state) bad.push([cur.line, "Blocks: without a State: line (read as open)"]);
+      qs.push({ line: cur.line, title: cur.title, blocks: cur.blocks, open: cur.open, at: cur.at });
+    } else if (cur?.state) bad.push([cur.state, "State: without a Blocks: line"]);
+  };
+  textLines(text).forEach((l, i) => {
+    const n = i + 1;
+    if (/^```/.test(l)) fence = !fence;
+    if (fence) return;
+    const h = /^#{1,6}\s+(.*)$/.exec(l);
+    if (h) {
+      close();
+      cur = { line: n, title: h[1].trim(), blocks: [], open: true, at: 0, state: 0 };
+      return;
+    }
+    const tag = /^(Blocks|State):/.exec(l)?.[1];
+    if (!tag) return;
+    if (!cur) return void bad.push([n, `${tag}: line above any question heading`]);
+    if (tag === "State") {
+      if (cur.state) return void bad.push([n, "a second State: line in one question"]);
+      cur.state = n;
+      const v = l.slice(6).trim();
+      if (v !== "open" && v !== "answered") bad.push([n, "State: line not read: State: open or State: answered"]);
+      cur.open = v !== "answered";
+      return;
+    }
+    if (cur.at) return void bad.push([n, "a second Blocks: line in one question"]);
+    cur.at = n;
+    // a malformed line still blocks (fail safe), with the stories it names; an over-long one blocks the question unread
+    if (l.length > 2000) return void bad.push([n, "Blocks: line over 2000 characters, not read"]);
+    if (!BLOCKS.test(l)) bad.push([n, "Blocks: line not read: Blocks: US-n (AC-n.m, ...), ..."]);
+    for (const m of l.matchAll(/US-([0-9]+)(?: *\(([^()]*)\))?/g)) { // [^()]: linear on a line of unclosed "("
+      const acs = (m[2] ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+      for (const a of acs)
+        if (num(/^AC-([0-9]+)\.[0-9]+$/.exec(a)?.[1] ?? "-1") !== num(m[1])) bad.push([n, `${a} is not of US-${num(m[1])}`]);
+      cur.blocks.push({ story: `US-${num(m[1])}`, acs: acs.filter((a) => /^AC-[0-9]+\.[0-9]+$/.test(a) && a.startsWith(`AC-${m[1]}.`)) });
+    }
+  });
+  close();
+  return { qs, bad };
+}
 
 // specFiles(): find docs/phases docs/changes docs/archive/{phases,changes} -type f -name <spec file>, byte-sorted
 function specFiles(): string[] {
@@ -188,6 +270,16 @@ export function graph(): Rec[] {
             for (const l of words(lists.get(C) ?? "")) out.push(ed(l, "lists", Q, lloc.get(C) ?? ""));
           }
         }
+      }
+      if (pass === 2 && base === "clarifications.md" && top && ctype !== "phase" && ctype !== "") {
+        const { qs, bad } = clarQuestions(lines.join("\n"));
+        for (const [ln, why] of bad) out.push(nd("QX", `${Q}:bad-${ln}`, `${file}:${ln}`, arch, C, why, "", ""));
+        for (const q of qs) {
+          out.push(nd("Q", `${Q}:Q@${q.line}`, `${file}:${q.line}`, arch, C, q.open ? "open" : "answered", "", ""));
+          for (const b of q.blocks)
+            for (const x of [b.story, ...b.acs]) out.push(ed(`${Q}:Q@${q.line}`, "blocks", `${Q}:${x}`, `${file}:${q.at}`));
+        }
+        continue;
       }
       let fm = false;
       let inlist = false;
@@ -327,49 +419,141 @@ function tip(b: string): string {
   return "";
 }
 
-// inFlight(root, known): docs/changes/<slug> folders with a .change.yaml that this tree lacks, on a feat/* branch (local or
-// origin) or in the worktree of one (uncommitted too), each with its branch; the worktrees first, the first branch wins
-function inFlight(root: string, known: Map<string, string>): Map<string, string> {
-  const f = new Map<string, string>();
-  const add = (slug: string, b: string) => {
-    if (!known.has(slug) && !f.has(slug)) f.set(slug, b);
-  };
+// A copy of an epic or change folder: this tree's, a worktree's of a feat/* branch (uncommitted too), or a feat/*
+// branch's (local or origin). src: "" for this tree, else the branch it was read from.
+interface Copy {
+  src: string;
+  dir: string;
+  arch: boolean;
+  read: (rel: string) => string | undefined;
+  changedSince: (sha: string) => string | null;
+}
+// the files of a folder the status reads; the spec files are every other file but the build's own (tasks, verification)
+const RELS = [".change.yaml", "4-alignment/alignment.md", "1-requirements/user-stories.md", "5-implementation/tasks.md", "requirements.md", "clarifications.md"];
+// clarifications.md is no spec file: answering a question must not stale approved: (an answer that edits a story does)
+const notSpec = (dir: string): string[] =>
+  [".change.yaml", "clarifications.md", "5-implementation", "6-verification/verification.md", "6-verification/reviews", "6-verification/logs"].map((p) => `:(exclude)${dir}/${p}`);
+
+// changed(cwd, sha, commit, dir): the first spec file of dir that differs between sha and commit (the working tree when
+// null); "" none; null when sha is no commit here
+function changed(cwd: string, sha: string, commit: string | null, dir: string): string | null {
+  if (git(["-C", cwd, "cat-file", "-t", sha]).stdout.trim() !== "commit") return null;
+  const r = git(["-C", cwd, "diff", "--name-only", sha, ...(commit ? [commit] : []), "--", dir, ...notSpec(dir)]);
+  return r.status !== 0 ? `${dir} (git diff failed)` : (r.stdout.split("\n")[0] ?? "");
+}
+const fsCopy = (src: string, base: string, dir: string, arch: boolean): Copy => ({
+  src,
+  dir,
+  arch,
+  read: (rel) => {
+    try {
+      return fs.readFileSync(path.join(base, dir, rel), "utf8");
+    } catch {
+      return undefined;
+    }
+  },
+  changedSince: (sha) => changed(base, sha, null, dir),
+});
+
+// ownBranch(yaml, dir): where a folder's work happens: its branch: key, else feat/<folder name>
+const ownBranch = (y: string, dir: string): string => yamlKey(y, "branch") || `feat/${basename(dir)}`;
+const FOLDER = /^(docs\/(?:changes\/[^/]+|phases\/[^/]+\/[^/]+))\/\.change\.yaml$/;
+
+// branchCopies(root): every copy of an epic or change folder on its own feat/* branch (ownBranch; a copy another
+// branch carries is stale): in the worktree of that branch, and on the branch itself, local or origin. One git grep
+// per 200 commits names the .change.yaml files (a command line has a length cap) and two cat-file --batch
+// calls read them, so stale branches cost no call each.
+function branchCopies(root: string): Copy[] {
+  const out: Copy[] = [];
   let wt = "";
   for (const l of git(["worktree", "list", "--porcelain"]).stdout.split("\n")) {
     if (l.startsWith("worktree ")) wt = l.slice(9);
     const b = l.startsWith("branch refs/heads/feat/") ? l.slice(18) : "";
     if (!b || path.resolve(wt) === path.resolve(root)) continue;
-    let ents: fs.Dirent[] = [];
-    try {
-      ents = fs.readdirSync(path.join(wt, "docs/changes"), { withFileTypes: true });
-    } catch {
-      // no change folders there
+    const dirs = names(wt, "docs/changes").map((d) => `docs/changes/${d}`);
+    for (const p of names(wt, "docs/phases")) dirs.push(...names(wt, `docs/phases/${p}`).map((e) => `docs/phases/${p}/${e}`));
+    for (const d of dirs) {
+      let y: string;
+      try {
+        y = fs.readFileSync(path.join(wt, d, ".change.yaml"), "utf8");
+      } catch {
+        continue;
+      }
+      if (ownBranch(y, d) === b) out.push(fsCopy(b, wt, d, false));
     }
-    for (const e of ents) if (e.isDirectory() && fs.existsSync(path.join(wt, "docs/changes", e.name, ".change.yaml"))) add(e.name, b);
   }
-  const refs = git(["for-each-ref", "--format=%(refname:short)", "refs/heads/feat", "refs/remotes/origin/feat"]).stdout.split("\n").filter(Boolean);
-  // one git grep per 200 refs (the Windows command line caps the length) lists every ref's .change.yaml files: -L of a
-  // string no .change.yaml holds names each one, an empty file too; -z keeps a non-ASCII name unquoted
-  const hits = new Map<string, string[]>();
-  for (let i = 0; i < refs.length; i += 200)
-    for (const l of git(["grep", "-L", "-z", "-F", "-e", "\x01", ...refs.slice(i, i + 200), "--", "docs/changes/*/.change.yaml"]).stdout.split("\0")) {
-      const m = /^([^:]+):docs\/changes\/([^/]+)\/\.change\.yaml$/.exec(l); // a ref name holds no ':'
-      if (m) hits.set(m[1], [...(hits.get(m[1]) ?? []), m[2]]);
+  const refs = new Map<string, string[]>(); // commit -> its feat/* ref names, local first
+  for (const l of git(["for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads/feat", "refs/remotes/origin/feat"]).stdout.split("\n")) {
+    const i = l.indexOf(" ");
+    if (i > 0) refs.set(l.slice(0, i), [...(refs.get(l.slice(0, i)) ?? []), l.slice(i + 1)]);
+  }
+  const shas = [...refs.keys()];
+  const hits: [string, string][] = [];
+  for (let i = 0; i < shas.length; i += 200)
+    for (const l of git(["grep", "-L", "-z", "-F", "-e", "\x01", ...shas.slice(i, i + 200), "--", "docs/changes/*/.change.yaml", "docs/phases/*/.change.yaml"]).stdout.split("\0")) {
+      const m = /^([0-9a-f]+):(.+)$/.exec(l);
+      const d = m ? FOLDER.exec(m[2]) : null;
+      if (m && d) hits.push([m[1], d[1]]);
     }
-  for (const ref of refs) for (const slug of hits.get(ref) ?? []) add(slug, ref);
-  return f;
+  const yamls = catBatch(hits.map(([c, d]) => `${c}:${d}/.change.yaml`));
+  const own: [string, string, string][] = [];
+  hits.forEach(([c, d], i) => {
+    const b = ownBranch(yamls[i] ?? "", d);
+    const ref = (refs.get(c) ?? []).find((r) => r.replace(/^origin\//, "") === b);
+    if (ref) own.push([c, d, ref]);
+  });
+  const blobs = catBatch(own.flatMap(([c, d]) => RELS.map((r) => `${c}:${d}/${r}`)));
+  own.forEach(([c, d, ref], i) => {
+    const m = new Map<string, string>();
+    RELS.forEach((r, j) => {
+      const v = blobs[i * RELS.length + j];
+      if (v !== undefined) m.set(r, v);
+    });
+    out.push({ src: ref, dir: d, arch: false, read: (r) => m.get(r), changedSince: (sha) => changed(root, sha, c, d) });
+  });
+  return out;
+}
+// names(base, rel): the folder names in base/rel, byte-sorted
+function names(base: string, rel: string): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(base, rel), { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort(byteCmp);
+  } catch {
+    return [];
+  }
 }
 
-// status(tsv): one delivery state per epic or change folder (the branches as ak-git reads them: development, else
-// origin/HEAD, else the first protectedBranches name, else main; production, else main)
-function status(root: string, tsv: boolean, o: string[]): void {
+const textLines = (s: string | undefined): string[] => (s ? s.replace(/\n$/, "").split("\n").map((l) => l.replace(/\r$/, "")) : []);
+function facts(c: Copy): Facts {
+  const y = c.read(".change.yaml") ?? "";
+  const k = (key: string) => yamlKey(y, key);
+  return {
+    arch: c.arch,
+    stored: k("status"),
+    open: clarQuestions(c.read("clarifications.md")).qs.filter((q) => q.open).length,
+    approved: k("approved"),
+    pr: k("pr"),
+    merged: k("merged"),
+    baseline: k("baseline"),
+    aligned: c.read("4-alignment/alignment.md") !== undefined,
+    stories: c.read("1-requirements/user-stories.md") !== undefined,
+    progress: progressSteps(textLines(c.read("5-implementation/tasks.md"))).map(([s, r]): [string, string] => [s, r]),
+    changedSince: c.changedSince,
+  };
+}
+
+// delivery(root): when a folder's work merged (the branches as ak-git reads them: development, else origin/HEAD, else
+// the first git.branches.protected name, else main; production, else main), from its merged: line, else the commit of
+// the development branch that merged its pr: a GitHub PR (pr: n or #n) whose squash subject ends in (#n); a GitLab MR
+// (pr: !n) whose subject ends in (!n) (squash) or whose body has "See merge request <path>!n" (merge commit). Offline.
+function delivery(root: string) {
   const dev = devBranch(root);
-  const prod = kitString(root, "branchStrategy", "production") || "main";
+  const prod = kitString(root, "git", "branches", "production") || "main";
   const devc = tip(dev);
   const prodc = tip(prod);
-  // squash(p): the newest commit of the development branch that merged p: for a GitHub PR (pr: n or #n) the subject
-  // ends in (#n), the squash-merge subject; for a GitLab MR (pr: !n) the subject ends in (!n) (squash) or the body has
-  // a line "See merge request <path>!n" (merge commit). The branch log is read once, offline.
   let sq: Map<string, string> | undefined;
   const squash = (p: string): string => {
     if (!sq) {
@@ -391,59 +575,119 @@ function status(root: string, tsv: boolean, o: string[]): void {
     }
     return sq.get((p.startsWith("!") ? "!" : "#") + num(p.replace(/^[#!]/, ""))) ?? "";
   };
-  const ancestor = (m: string, c: string) => git(["merge-base", "--is-ancestor", m, c]).status === 0;
-  let nomerge = 0;
-  const state = (a: boolean, m: string, p: string): string => {
-    if (a) return "archived";
+  const anc = new Map<string, boolean>();
+  const ancestor = (m: string, c: string): boolean => {
+    const k = `${m} ${c}`;
+    if (!anc.has(k)) anc.set(k, git(["merge-base", "--is-ancestor", m, c]).status === 0);
+    return anc.get(k) === true;
+  };
+  const deliver = (m: string, p: string): Delivery => {
     if (m === "" && p !== "") {
-      if (!/^[#!]?[0-9]+$/.test(p)) return `open (pr: ${p} is not a PR number (n, #n) or an MR number (!n))`;
+      if (!/^[#!]?[0-9]+$/.test(p)) return { word: "", note: `pr: ${p} is not a PR number (n, #n) or an MR number (!n)` };
       m = squash(p);
       const n = p.replace(/^[#!]/, "");
       if (m === "")
-        return `open (pr: ${p} has no commit ending ${p.startsWith("!") ? `(!${n}) or saying See merge request <path>!${n}` : `(#${n})`} in ${dev}; a merged: <sha> line resolves it)`;
+        return {
+          word: "",
+          note: `pr: ${p} has no commit ending ${p.startsWith("!") ? `(!${n}) or saying See merge request <path>!${n}` : `(#${n})`} in ${dev}; a merged: <sha> line resolves it`,
+        };
     }
-    if (m === "") {
-      nomerge++;
-      return "open";
-    }
-    if (!/^[0-9a-fA-F]+$/.test(m) || m.length < 7) return `open (merged: ${m} is not a commit id)`;
-    if (prodc !== "" && ancestor(m, prodc)) return "shipped";
-    if (devc !== "" && ancestor(m, devc)) return "built";
-    return `open (merged: ${m} is not in ${dev})`;
+    if (m === "") return { word: "", note: "" };
+    if (!/^[0-9a-fA-F]+$/.test(m) || m.length < 7) return { word: "", note: `merged: ${m} is not a commit id` };
+    if (prodc !== "" && ancestor(m, prodc)) return { word: "released", note: "" };
+    if (devc !== "" && ancestor(m, devc)) return { word: "done", note: "" };
+    return { word: "", note: `merged: ${m} is not in ${dev}` };
   };
+  return { dev, prod, devc, prodc, deliver };
+}
 
+// A piece: an epic or change folder with its status, from the copy that has come furthest (weight; on a tie the first
+// with a .change.yaml, this tree's before a branch's).
+interface Piece {
+  kind: string;
+  key: string;
+  dir: string;
+  arch: boolean;
+  tree: boolean; // this tree has the folder
+  doc: string; // an epic of a source: code phase: its read-at, else ""
+  s: Status;
+  c: Copy;
+}
+
+// survey(root, tsv): the graph and every piece. --tsv reads this tree's copies only (the ak-archive gate).
+function survey(root: string, tsv: boolean) {
+  const del = delivery(root);
+  const g = graph();
+  const rat = new Map<string, string>();
+  const pieces = new Map<string, Piece>();
+  const order: Piece[] = [];
+  const extra = new Map<string, Copy[]>();
+  if (!tsv) for (const c of branchCopies(root)) extra.set(c.dir, [...(extra.get(c.dir) ?? []), c]);
+  const put = (kind: string, key: string, dir: string, arch: boolean, tree: boolean, doc: string, copies: Copy[]) => {
+    let best: Piece | undefined;
+    let top = -1;
+    for (const c of copies) {
+      const s = folderStatus(facts(c), del.deliver);
+      const wt = weight(s) + (c.read(".change.yaml") === undefined ? 0 : 0.25); // a tie goes to a copy with .change.yaml
+      if (wt > top) [best, top] = [{ kind, key, dir, arch, tree, doc, s, c }, wt];
+    }
+    if (!best) return;
+    order.push(best);
+    if (!pieces.has(key) || !arch) pieces.set(key, best); // a live folder wins over an archived one of the same key
+  };
+  for (const r of g) {
+    if (r.t !== "N") continue;
+    if (r.kind === "phase" && r.f8 === "code") rat.set(r.folder, r.f9 === "" ? "no read-at" : r.f9.slice(0, 12));
+    if (r.kind !== "epic" && r.kind !== "change") continue;
+    const doc = r.kind === "epic" && !r.arch ? (rat.get(dirname(r.folder)) ?? "") : "";
+    put(r.kind, r.key, r.folder, r.arch, true, doc, [fsCopy("", ".", r.folder, r.arch), ...(r.arch || doc ? [] : (extra.get(r.folder) ?? []))]);
+  }
+  const known = new Set(order.map((p) => (p.kind === "change" ? `docs/changes/${p.key}` : p.dir)));
+  for (const [dir, copies] of extra)
+    if (dir.startsWith("docs/changes/") && !known.has(dir)) put("change", basename(dir), dir, false, false, "", copies);
+  return { del, g, pieces, order };
+}
+
+// pieceBranch(p, yaml): the branch ready hands out: the branch: key, else the branch the copy was read on, else
+// feat/<folder name>
+const pieceBranch = (p: Piece, y: string): string =>
+  yamlKey(y, "branch") || (p.c.src ? p.c.src.replace(/^origin\//, "") : `feat/${basename(p.dir)}`);
+// unsafe(p, check): the keys (branch, id, dir) of the values ready would hand out that fail safeBranch or safeName;
+// such a piece is never listed by ready, and status names the keys (never the values). check: run git check-ref-format.
+function unsafe(p: Piece, check: boolean): string[] {
+  const b = pieceBranch(p, p.c.read(".change.yaml") ?? "");
+  return [!safeBranch(b, check) && "branch", !safeName(p.key) && "id", !safeName(p.dir) && "dir"].filter((k): k is string => k !== false);
+}
+
+// status(tsv): phases -> epics -> changes, each folder with its status (section Status list of the ak-spec README)
+function status(root: string, tsv: boolean, o: string[]): void {
+  const { del, g, pieces, order } = survey(root, tsv);
+  if (tsv) {
+    const pr = new Map<string, string>();
+    for (const r of g) if (r.t === "N" && (r.kind === "epic" || r.kind === "change")) pr.set(r.folder, r.f9);
+    // the state of a key's live folder on every row of the key (an archived twin of a live change too)
+    const row = (p: Piece) => {
+      const q = pieces.get(p.key) ?? p;
+      return `${p.kind}\t${p.kind === "change" ? p.key : p.dir}\t${q.doc ? `documented @ ${q.doc}` : tsvState(q.s)}\t${pr.get(p.dir) ?? ""}`;
+    };
+    for (const p of order) if (p.kind === "change") o.push(row(p));
+    for (const p of order) if (p.kind === "epic") o.push(row(p));
+    return;
+  }
   const po: string[] = [];
   const pst = new Map<string, string>();
-  const rat = new Map<string, string>();
-  const epics: { k: string; f: string; full: string; pr: string }[] = [];
-  const changes: string[] = [];
-  const st = new Map<string, string>();
-  const ca = new Map<string, boolean>();
-  const cpr = new Map<string, string>();
   const up = new Map<string, string>();
   const ns = new Map<string, number>();
   const lst = new Map<string, string[]>();
   const listed = new Set<string>();
-  for (const r of graph()) {
+  for (const r of g) {
     if (r.t === "N") {
-      if (r.kind === "phase") {
-        if (!pst.has(r.key)) {
-          po.push(r.key);
-          pst.set(r.key, "archived");
-        }
-        if (!r.arch) pst.set(r.key, r.f7 === "" ? "no status" : r.f7);
-        if (r.f8 === "code") rat.set(r.folder, r.f9 === "" ? "no read-at" : r.f9.slice(0, 12));
-      } else if (r.kind === "epic") {
-        epics.push({ k: r.key, f: basename(r.folder), full: r.folder, pr: r.f9 });
-        const f = dirname(r.folder);
-        // phase 0 records the code; nothing to deliver
-        st.set(r.key, !r.arch && rat.has(f) ? `documented @ ${rat.get(f)}` : state(r.arch, r.f8, r.f9));
-      } else if (r.kind === "change") {
-        changes.push(r.key);
-        st.set(r.key, state(r.arch, r.f8, r.f9));
-        ca.set(r.key, r.arch);
-        cpr.set(r.key, r.f9);
+      if (r.kind !== "phase") continue;
+      if (!pst.has(r.key)) {
+        po.push(r.key);
+        pst.set(r.key, "archived");
       }
+      if (!r.arch) pst.set(r.key, r.f7 === "" ? "no status" : r.f7);
     } else {
       if (r.rel === "in") {
         up.set(r.child, r.parent);
@@ -455,38 +699,171 @@ function status(root: string, tsv: boolean, o: string[]): void {
       }
     }
   }
-  if (tsv) {
-    for (const c of changes) o.push(`change\t${c}\t${st.get(c)}\t${cpr.get(c)}`);
-    for (const e of epics) o.push(`epic\t${e.full}\t${st.get(e.k)}\t${e.pr}`);
-    return;
-  }
-  const fly = inFlight(root, st);
   const line = (k: string) => {
+    const p = pieces.get(k);
+    if (!p) return "no such change";
     const n = ns.get(k) ?? 0;
-    if (fly.has(k)) return `in progress (branch ${fly.get(k)})`;
-    return st.has(k) ? `${st.get(k)}, ${n} ${n === 1 ? "story" : "stories"}` : "no such change";
+    const u = p.doc || p.arch || isDone(p.s.word) || p.s.word === "wont-do" ? [] : unsafe(p, false);
+    const extra = [...(p.c.src ? [`branch ${p.c.src}`] : []), ...(u.length ? [`unsafe ${u.join(", ")}: not listed by ready`] : [])];
+    const text = p.doc ? `documented @ ${p.doc}` : show(p.s, extra);
+    return p.tree ? `${text}, ${n} ${n === 1 ? "story" : "stories"}` : text;
   };
+  const epics = order.filter((p) => p.kind === "epic");
   for (const p of po) {
     o.push(`${p} [${pst.get(p)}]`);
     for (const e of epics) {
-      if (up.get(e.k) !== p) continue;
-      o.push(`  ${e.k}${/^EP-/.test(e.k) ? ` ${e.f}` : ""}: ${line(e.k)}`);
-      for (const c of lst.get(e.k) ?? []) o.push(`    ${c}: ${line(c)}`);
+      if (up.get(e.key) !== p) continue;
+      o.push(`  ${e.key}${/^EP-/.test(e.key) ? ` ${basename(e.dir)}` : ""}: ${line(e.key)}`);
+      for (const c of lst.get(e.key) ?? []) o.push(`    ${c}: ${line(c)}`);
     }
   }
+  const changes = order.filter((p) => p.kind === "change");
   let h = 0;
-  for (const c of [...changes, ...fly.keys()]) {
-    if (listed.has(c) || ca.get(c)) continue;
+  for (const c of changes) {
+    if (listed.has(c.key) || c.arch) continue;
     if (!h++) o.push(po.length ? "changes without an epic" : "changes");
-    o.push(`  ${c}: ${line(c)}`);
+    o.push(`  ${c.key}: ${line(c.key)}`);
   }
-  if (!po.length && !changes.length && !fly.size) {
+  if (!po.length && !changes.length) {
     o.push("status: no docs/phases/ or docs/changes/ folders");
     return;
   }
-  if (nomerge) o.push(`note: ${nomerge} folder(s) record neither merged: <commit> nor pr: <n> in .change.yaml (not merged, or not recorded); they count open`);
-  if (devc === "") o.push(`note: development branch ${dev} not found (no origin/${dev} or ${dev}); nothing counts built`);
-  if (prodc === "") o.push(`note: production branch ${prod} not found (no origin/${prod} or ${prod}); nothing counts shipped`);
+  if (del.devc === "") o.push(`note: development branch ${del.dev} not found (no origin/${del.dev} or ${del.dev}); nothing counts Done`);
+  if (del.prodc === "") o.push(`note: production branch ${del.prod} not found (no origin/${del.prod} or ${del.prod}); nothing counts Released`);
+}
+
+// ready(json): the pieces to build now: Selected for Development, every dependency Done (a change's depends: ids, an
+// epic's Depends on: line and depends:), neither taken nor blocked; then why each other approved piece waits.
+function ready(root: string, json: boolean, o: string[]): void {
+  const { pieces, order } = survey(root, false);
+  const all = [...pieces.values()];
+  // dep(id): the piece an id names: EP-n, CR-n (its CR-n-<name> folder), a change slug or <phase>/<epic>
+  const dep = (id: string): Piece | undefined =>
+    pieces.get(id) ??
+    all.find((p) => (p.kind === "change" && /^CR-[0-9]+$/.test(id) && p.key.startsWith(`${id}-`)) || (p.kind === "epic" && p.dir.endsWith(`/${id}`)));
+  const list: { id: string; dir: string; branch: string; title: string; approved: string }[] = [];
+  const waits: string[] = [];
+  for (const p of order) {
+    if (p.arch || p.doc || pieces.get(p.key) !== p) continue;
+    const y = p.c.read(".change.yaml") ?? "";
+    const approved = yamlKey(y, "approved");
+    const w = p.s.word;
+    if (approved === "" || isDone(w) || w === "wont-do") continue;
+    if (unsafe(p, true).length) continue; // its branch, id or dir would be pasted into a command: status names it
+    const req = p.kind === "epic" ? (p.c.read("requirements.md") ?? "") : "";
+    const ids = yamlKey(y, "depends")
+      .split(/[\s,[\]]+/)
+      .filter((x) => x && x !== "none");
+    for (const l of textLines(req)) if (/^[\s*_-]*Depends on[*_]*:/.test(l)) ids.push(...toks(l, /(EP|CR)-[0-9]+/));
+    let why = "";
+    if (w === "blocked") why = show({ ...p.s, details: [] });
+    else if (rank(w) >= rank("in-progress")) why = `taken (${NAME[w]})`;
+    else if (w !== "selected-for-development") why = p.s.details.find((d) => d.startsWith("appro")) ?? NAME[w];
+    else
+      for (const id of new Set(ids)) {
+        const d = dep(id);
+        if (!d) why = `depends on ${id} (no such id)`;
+        else if (!d.doc && !isDone(d.s.word)) why = `depends on ${d.key} (${NAME[d.s.word]})`;
+        if (why) break;
+      }
+    if (why) {
+      waits.push(`waits  ${p.key}  ${p.dir}/  ${why}`);
+      continue;
+    }
+    const branch = pieceBranch(p, y);
+    const head = /^# +(?:Epic: *)?(.+)$/m.exec(req)?.[1].trim() ?? "";
+    const desc = description(y);
+    list.push({ id: p.key, dir: p.dir, branch, title: (p.kind === "epic" ? head || desc : desc) || p.key, approved });
+  }
+  if (json) {
+    o.push(JSON.stringify(list));
+    return;
+  }
+  for (const r of list) o.push(`ready  ${r.id}  ${r.dir}/  ${r.branch}`);
+  if (!list.length) o.push("ready: nothing is ready");
+  o.push(...waits);
+}
+// questions(scope, json): every open blocking question of the live folders not Done or Won't Do (their copy that has
+// come furthest, as status reads it), grouped phase -> epic -> change -> story. Exit 0 either way.
+function questions(root: string, prefix: string, json: boolean, o: string[]): void {
+  const { g, pieces, order } = survey(root, false);
+  const up = new Map<string, string>();
+  const lister = new Map<string, string>();
+  const phases: string[] = [];
+  for (const r of g)
+    if (r.t === "N") {
+      if (r.kind === "phase" && !phases.includes(r.key)) phases.push(r.key);
+    } else if (r.rel === "in") up.set(r.child, r.parent);
+    else if (r.rel === "lists" && !lister.has(r.child)) lister.set(r.child, r.parent);
+  const rows: { at: number[]; q: Question; p: Piece; phase: string; epic: string }[] = [];
+  for (const p of order) {
+    if (p.arch || p.doc || pieces.get(p.key) !== p || isDone(p.s.word) || p.s.word === "wont-do") continue;
+    const epic = p.kind === "epic" ? p.key : (lister.get(p.key) ?? "");
+    const phase = epic ? (up.get(epic) ?? "") : "";
+    const e = pieces.get(epic);
+    if (![`${p.dir}/`, e ? `${e.dir}/` : "", phase ? `docs/phases/${phase}/` : ""].some((x) => x && x.startsWith(prefix))) continue;
+    const at = [phase ? phases.indexOf(phase) : phases.length, e ? order.indexOf(e) : order.length, p === e ? -1 : order.indexOf(p)]; // an epic's own first
+    for (const q of clarQuestions(p.c.read("clarifications.md")).qs) if (q.open) rows.push({ at, q, p, phase, epic });
+  }
+  rows.sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1] || a.at[2] - b.at[2]);
+  const file = (p: Piece) => `${p.dir}/clarifications.md`;
+  if (json) {
+    const list = rows.map(({ q, p, phase, epic }) => ({
+      phase,
+      epic,
+      change: p.key,
+      dir: p.dir,
+      branch: p.c.src,
+      file: file(p),
+      line: q.line,
+      question: q.title,
+      blocks: q.blocks,
+    }));
+    o.push(JSON.stringify(list));
+    return;
+  }
+  if (!rows.length) {
+    o.push(`questions: no open blocking question in ${prefix}`);
+    return;
+  }
+  let head = "";
+  for (let i = 0; i < rows.length; ) {
+    const { p, phase, epic } = rows[i];
+    const piece = rows.filter((r) => r.p === p);
+    i += piece.length;
+    const top = phase || (phases.length ? "changes without an epic" : "changes");
+    const pad = phase ? "  " : "";
+    const ep = phase ? `${epic}${/^EP-/.test(epic) ? ` ${basename(pieces.get(epic)?.dir ?? "")}` : ""}` : "";
+    if (head !== `${top}\0${ep}`) {
+      if (!head.startsWith(`${top}\0`)) o.push(top);
+      if (phase) o.push(`  ${ep}`);
+      head = `${top}\0${ep}`;
+    }
+    o.push(`${pad}  ${p.key}${p.c.src ? ` (branch ${p.c.src})` : ""}`);
+    const stories = [...new Set(piece.flatMap((r) => (r.q.blocks.length ? r.q.blocks.map((b) => b.story) : ["(no story)"])))];
+    stories.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
+    for (const st of stories) {
+      o.push(`${pad}    ${st}`);
+      for (const { q } of piece) {
+        const b = q.blocks.find((x) => x.story === st);
+        if (!b && !(st === "(no story)" && !q.blocks.length)) continue;
+        o.push(`${pad}      ${file(p)}:${q.line}  ${q.title}${b?.acs.length ? `  (${b.acs.join(", ")})` : ""}`);
+      }
+    }
+  }
+}
+
+// description(yaml): the description: value; a JSON-quoted one (ak-create-feature-branch writes it so) decoded
+function description(y: string): string {
+  const raw = /^description:[ \t]*(.*)$/m.exec(y)?.[1] ?? "";
+  const q = /^"((?:[^"\\]|\\.)*)"/.exec(raw);
+  if (q)
+    try {
+      return JSON.parse(`"${q[1]}"`) as string;
+    } catch {
+      // not JSON: read as any other key
+    }
+  return yamlKey(y, "description");
 }
 
 // scopePrefix(scope): the docs/ folder prefix a check is limited to
@@ -571,7 +948,7 @@ function check(scope: string, links: boolean, cover: boolean, o: string[]): numb
   let total = 0;
   const emit = (t: string, k: string, l: string, m: string) => {
     if (!l.startsWith(scope) || /^docs\/archive\//.test(l)) return;
-    if (links && t !== "orphan" && t !== "dup" && t !== "unknown") return; // a GAP is a missing test case: unfinished, not broken
+    if (links && t !== "orphan" && t !== "dup" && t !== "unknown" && t !== "malformed") return; // a GAP is a missing test case: unfinished, not broken
     o.push(`${t.padEnd(7)} ${k}  ${l}  ${m}`);
     inc(counts, t);
     total++;
@@ -612,6 +989,7 @@ function check(scope: string, links: boolean, cover: boolean, o: string[]): numb
     if (k === "T" && !o1("does")) emit("orphan", id, L[i], "task tagged neither [US-n] nor [shared]");
     if (k === "T" && X[i] === "open") emit("open", id, L[i], "task not done");
     if (k === "XC") emit("open", id, L[i], "exit criterion not ticked");
+    if (k === "QX") emit("malformed", id, L[i], X[i]);
   }
   if (!total) {
     o.push(`${links ? "check --links: no structural finding in " : "check: nothing open in "}${scope}`);
@@ -725,7 +1103,9 @@ export function roadmap(argv: string[]): { out: string; err: string; code: numbe
   };
   let code = 0;
   try {
-    const top = git(["rev-parse", "--show-toplevel"]);
+    // questions <absolute CHANGE_DIR>: the checkout that holds it (a change worktree too), its folder relative to it
+    const at = argv[0] === "questions" ? argv.slice(1).find((a) => path.isAbsolute(a)) : undefined;
+    const top = git([...(at ? ["-C", at] : []), "rev-parse", "--show-toplevel"]);
     const root = top.status === 0 ? top.stdout.replace(/\n+$/, "") : shellPwd();
     try {
       process.chdir(root);
@@ -737,6 +1117,15 @@ export function roadmap(argv: string[]): { out: string; err: string; code: numbe
       case "status":
         status(root, a1 === "--tsv", o);
         break;
+      case "ready":
+        ready(root, a1 === "--json", o);
+        break;
+      case "questions": {
+        const json = argv.includes("--json");
+        const scope = argv.slice(1).find((a) => a !== "--json") ?? "";
+        questions(root, scopePrefix(at ? path.relative(root, at) : scope, fail), json, o);
+        break;
+      }
       case "check": {
         const links = a1 === "--links";
         const cover = a1 === "--cover";

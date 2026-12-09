@@ -1,6 +1,6 @@
 {
   "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
-  "description": "Bash checks are opt-in",
+  "description": "Bash reads are strict-only",
   "payload": {
     "tool_name": "Bash",
     "tool_input": {

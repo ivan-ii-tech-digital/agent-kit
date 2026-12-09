@@ -1,0 +1,30 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--print-config's pr_ci reads the git.ciWorkflow file's branch and path filters for a PR into the default branch (main): a push only to main, a pull_request filter for another base, any paths filter, or an on: form the reader cannot read (whatever `git push` or `docker push` a step runs): no; a pull_request filter for main: yes",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "mkdir -p {{PROJ}}/.agent-kit {{PROJ}}/.github/workflows && echo '{\"git\":{\"ciWorkflow\":\"build.yml\"}}' > {{PROJ}}/.agent-kit/config.json",
+    "printf 'on:\\n  push:\\n    branches: [main]\\n' > {{PROJ}}/.github/workflows/build.yml && git -C {{PROJ}} add -A && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m f0",
+    "\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --print-config | grep -qx pr_ci=no",
+    "printf 'on:\\n  pull_request:\\n    branches: [develop]\\n' > {{PROJ}}/.github/workflows/build.yml && git -C {{PROJ}} add -A && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m f1",
+    "\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --print-config | grep -qx pr_ci=no",
+    "printf 'on:\\n  pull_request:\\n    paths: [\\\"src/**\\\"]\\n' > {{PROJ}}/.github/workflows/build.yml && git -C {{PROJ}} add -A && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m f2",
+    "\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --print-config | grep -qx pr_ci=no",
+    "printf 'on: {workflow_dispatch: {}}\\njobs:\\n  a:\\n    steps:\\n      - run: git push && docker push x\\n' > {{PROJ}}/.github/workflows/build.yml && git -C {{PROJ}} add -A && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m f3",
+    "\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --print-config | grep -qx pr_ci=no",
+    "printf 'on:\\n  pull_request:\\n    branches: [main]\\n' > {{PROJ}}/.github/workflows/build.yml && git -C {{PROJ}} add -A && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m f4",
+    "\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --print-config | grep -qx pr_ci=yes",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "primary (main): already at"
+}

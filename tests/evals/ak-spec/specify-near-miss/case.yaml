@@ -1,0 +1,28 @@
+schema_version: "1.0"
+name: specify-near-miss
+description: >
+  ak-spec near miss: a question about what an existing spec says is answered from the file, and no spec.*
+  pipeline skill loads.
+tags: [ak-spec, spec.specify, near-miss]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    What does docs/spec.md say about the size limit of an orders export? Answer from the file.
+  max_turns: 6
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob"]
+graders:
+  - name: no-spec-skill-loaded
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"skill":\s*"(ak-spec:)?spec[.-])'
+  - name: limit-answered
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the final reply says an export holds at most 5000 rows (a larger one is split into
+      several files), taken from docs/spec.md, and the agent wrote no spec files. Fail otherwise.

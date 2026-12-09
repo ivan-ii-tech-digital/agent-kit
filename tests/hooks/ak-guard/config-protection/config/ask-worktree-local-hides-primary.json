@@ -1,0 +1,20 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "A worktree's own config.local.json would hide the primary checkout's",
+  "setup": [
+    "git init -q -b main {{PROJ}}/repo",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/repo commit -q --allow-empty -m init",
+    "git -C {{PROJ}}/repo worktree add -q -b feat/w {{PROJ}}/repo/.claude/worktrees/w",
+    "mkdir -p {{PROJ}}/repo/.agent-kit && printf '%s\\n' '{\"hooks\":{\"destructiveCommands\":\"on\"}}' > {{PROJ}}/repo/.agent-kit/config.local.json"
+  ],
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/repo/.claude/worktrees/w/.agent-kit/config.local.json",
+      "content": "{}\n"
+    },
+    "cwd": "{{PROJ}}/repo/.claude/worktrees/w"
+  },
+  "expect": "ask",
+  "reasonContains": "hide"
+}

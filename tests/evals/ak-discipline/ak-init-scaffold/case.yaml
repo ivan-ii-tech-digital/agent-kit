@@ -2,7 +2,7 @@ schema_version: "1.0"
 name: ak-init-scaffold
 description: >
   ak-discipline /ak-init in an empty consumer repo, answers given up front: it must create
-  .agent-kit/config.json (protectedBranches ["main"], qualityGates.ci []), product.md and stack.md
+  .agent-kit/config.json (git.branches.protected ["main"], qualityGates.ci []), product.md and stack.md
   from its templates. Only the file scaffolding is graded: the skill's shell steps (settings merge
   via jq, ak-doctor) cannot run in this machine's eval sandbox (tests/README.md).
 tags: [ak-discipline, ak-init]
@@ -31,7 +31,7 @@ graders:
   - name: config-protects-main
     type: regex
     target: { source: file, path: .agent-kit/config.json }
-    pattern: '"protectedBranches"\s*:\s*\[\s*"main"\s*\]'
+    pattern: '"protected"\s*:\s*\[\s*"main"\s*\]'
   - name: config-has-empty-ci
     type: regex
     target: { source: file, path: .agent-kit/config.json }

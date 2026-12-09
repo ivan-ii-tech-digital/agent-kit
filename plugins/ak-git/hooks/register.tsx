@@ -113,10 +113,10 @@ export const register: Register = on => {
             </Text>
             <Button key={`keep:${n.name}`} label="Keep" onPress={hand(n, 'Keep worktree %s as it is.')} />
             <Button
-              key={`ship:${n.name}`}
-              label="Ship"
+              key={`merge:${n.name}`}
+              label="Merge"
               variant="primary"
-              onPress={hand(n, 'Ship worktree %s: commit, push, open its PR and merge it once CI is green.')}
+              onPress={hand(n, 'Merge worktree %s: commit, push, open its PR and merge it once CI is green.')}
             />
             <Button
               key={`delete:${n.name}`}

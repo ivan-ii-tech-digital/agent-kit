@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "the switch lifts the Bash write deny for the project's own files",
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "sed -i 's/a/b/' .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

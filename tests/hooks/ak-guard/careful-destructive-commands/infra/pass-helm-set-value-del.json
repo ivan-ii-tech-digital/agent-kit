@@ -1,0 +1,14 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "a helm alias (del, un) as a --set value is no delete",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "helm upgrade app ./chart --set del=1"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "noContext": true,
+  "sweep": true
+}

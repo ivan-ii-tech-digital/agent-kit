@@ -1,0 +1,23 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "status x operation grid: state s5, operation o6",
+  "config": {
+    "guardrails": {
+      "destructiveCommands": [
+        "./scripts/reset-db.sh"
+      ]
+    }
+  },
+  "localConfig": {
+    "godMode": true
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "./scripts/reset-db.sh"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

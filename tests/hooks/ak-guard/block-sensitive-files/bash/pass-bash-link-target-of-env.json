@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "writing the file .env links to is no .env write",
+  "setup": [
+    "mkdir secrets",
+    "touch secrets/prod.env",
+    "ln -s secrets/prod.env .env"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo x > secrets/prod.env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

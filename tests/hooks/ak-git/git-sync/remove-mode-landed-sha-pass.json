@@ -1,0 +1,30 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--remove --landed <merge sha>: a squash-merged temporary worktree (its commits in no other ref) goes with its branch once merging it into that sha changes nothing; without --landed it is kept as unlanded, and one with an extra unpushed commit is kept with --landed too (setup runs each and checks the folders and refs; the hook run afterwards is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b merge-pr-42 {{PROJ}}/.claude/worktrees/t main && echo f > {{PROJ}}/.claude/worktrees/t/f && git -C {{PROJ}}/.claude/worktrees/t add f && git -C {{PROJ}}/.claude/worktrees/t -c user.name=t -c user.email=t@t commit -q -m f",
+    "git -C {{PROJ}} worktree add -q -b merge-pr-43 {{PROJ}}/.claude/worktrees/u main && echo h > {{PROJ}}/.claude/worktrees/u/h && git -C {{PROJ}}/.claude/worktrees/u add h && git -C {{PROJ}}/.claude/worktrees/u -c user.name=t -c user.email=t@t commit -q -m h",
+    "echo g > {{PROJ}}/g && git -C {{PROJ}} add g && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m g",
+    "git -C {{PROJ}} merge -q --squash merge-pr-42 && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m 'f (#42)' && git -C {{PROJ}} rev-parse HEAD > {{PROJ}}/../sha42",
+    "git -C {{PROJ}} merge -q --squash merge-pr-43 && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m 'h (#43)' && git -C {{PROJ}} rev-parse HEAD > {{PROJ}}/../sha43 && git -C {{PROJ}} push -q origin main && git -C {{PROJ}} fetch -q origin",
+    "echo i > {{PROJ}}/.claude/worktrees/u/i && git -C {{PROJ}}/.claude/worktrees/u add i && git -C {{PROJ}}/.claude/worktrees/u -c user.name=t -c user.email=t@t commit -q -m i",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/t --branch merge-pr-42); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q '(merge-pr-42): 1 commit(s) not in main' && test -d {{PROJ}}/.claude/worktrees/t",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/t --branch merge-pr-42 --landed $(cat {{PROJ}}/../sha42)); rc=$?; echo \"$o\"; test $rc = 0 && echo \"$o\" | grep -q 'deleted branch merge-pr-42' && test ! -e {{PROJ}}/.claude/worktrees/t && ! git -C {{PROJ}} rev-parse -q --verify refs/heads/merge-pr-42",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/u --landed $(cat {{PROJ}}/../sha43) --branch merge-pr-43); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q '(merge-pr-43): ' && test -d {{PROJ}}/.claude/worktrees/u && git -C {{PROJ}} rev-parse -q --verify refs/heads/merge-pr-43",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/u --landed 'HEAD;x'); rc=$?; echo \"$o\"; test $rc = 2"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "(merge-pr-43): "
+}

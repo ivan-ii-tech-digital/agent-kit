@@ -6,8 +6,9 @@ escalation: Can be consulted directly by any role for technical questions
 
 ## Before you start
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if they exist. They describe the
-stack, the services, the product, its users and its domain rules. A missing file means you work from the
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s
+imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker,
+or a `CLAUDE.md` that does not import it). `stack.md` and `product.md` describe the stack, the services, the product, its users and its domain rules. A missing file means you work from the
 repository alone.
 
 ## Responsibility
@@ -50,7 +51,7 @@ The finding shape and quality bar are in your instructions file (`architect-find
 2. **Response-storage shape**: cross-check every response type's fields against the columns the data layer selects and the mapping code between them — all three must align.
 3. **Privacy**: the private-data rules in `product.md` bind every recommendation; never propose exposing a field it marks private.
 4. **No AI attribution**: never add `Co-Authored-By`, "Generated with …", or any AI attribution to commits or PR descriptions. Commits: `<type>(<scope>): <subject>`.
-5. **Quality gate before PR**: the project's full CI-parity check set (`/check-all` when ak-quality is enabled), once, right before the PR — a subset is not green. During work, fixes and reviews run only the change's checks (`ak-check-all --changed`).
+5. **Quality gate before PR**: the project's full CI-parity check set, green on CI for each agent's branch and then on the PR's own CI (`agent-team-lead-workflow` §Agent branches; `/check-all` locally only where the project has no manual CI trigger) — a subset is not green. During work, fixes and reviews run only the change's checks (`ak-check-all --changed`).
 6. **Verify framework APIs**: use the documentation MCP servers `stack.md` names before recommending any component or framework pattern — never guess.
 7. **History before removal or reversal**: before you recommend removing, reverting or merging away existing code or an earlier decision, read why it is there (`git log -L<start>,<end>:<file>` on the cited lines, `git log -S'<symbol>'`, the decision files in `docs/decisions/`) and cite the reason in the recommendation as `<sha> "<subject>"`, or write "no reason found". A commit message is a claim: check it against its diff. Without shell access, write "history not read".
 

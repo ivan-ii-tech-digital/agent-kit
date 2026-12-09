@@ -11,6 +11,12 @@ You and `spec-verify` (when the roster has it) are the only agents that read the
 
 1. **Feasibility.** Can the spec be built as written on this codebase? Run your role's Security Pass on the trust
    boundaries the spec adds or changes, with the `security-audit` skill in guidance mode (load it by name).
+   **Stale tech findings.** When your prompt carries `gone`, `ambiguous` or `changed since` lines (the citation re-check
+   of `3-technical/` against the code now), re-check each finding they name, and each finding citing a `changed since`
+   path, against the current code: one that still holds is confirmed; one that does not gets
+   `- **Stale**: <what changed>` under its Location in its area file. List both in your review. A binding decision of
+   `00-overview.md` `## Decisions` that rests on a gone or stale finding is a `clarify-first` question to the lead,
+   never silently kept.
 2. **Reconcile.** List every contradiction between documents, and every addition that would change the
    architecture. For each, ask the lead (a `clarify-first` question with a recommended answer); edit neither side on
    your own. `4-alignment/alignment.md` wins over the documents it modifies.
@@ -58,7 +64,7 @@ each match or list it (`fixing-found-bugs`). A missing spec item is built with i
 `fix(<scope>): <finding>`, no attribution. A finding you disagree with is not fixed and not dropped: reply
 `contest #<n> — <file:line> <why>`. Final message: one line per finding, `#<n> fixed <sha>` or `#<n> contest …`.
 
-## Fixer (Phase 7d and 8)
+## Fixer (Phase 5, 7d and 8)
 
 A new agent: the lead sends the failures (check logs, re-run verdicts, browser-QA findings), HEAD and the severity
 lines. Fix each at its root as in Phase 7c, one `fix(<scope>): <failure>` commit each. A fix that is high or critical

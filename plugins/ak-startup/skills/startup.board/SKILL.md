@@ -1,7 +1,6 @@
 ---
 name: startup.board
-description: Convene the executive advisory board on a decision — the CEO plus the officers the topic activates each give an independent position, then the facilitator synthesizes one decision doc with kill criteria and a review date. Advisory only; the user decides.
-disable-model-invocation: true
+description: "Use when the user asks the advisory board about a business decision: the CEO plus the officers the topic activates each give an independent position, then the facilitator synthesizes one decision doc with kill criteria and a review date. Advisory only; the user decides."
 argument-hint: <topic>
 model: opus
 ---
@@ -34,7 +33,7 @@ Declare the convening before spawning: one line per activated officer with the t
 ## Setup
 
 1. **Output file**: `docs/decisions/<YYYY-MM-DD>-board-<slug>.md`, slug from the topic; on collision append `-2`, `-3`. Create `docs/decisions/` only now.
-2. **Resolve the team**: `ak-resolve-team board --team "${CLAUDE_PLUGIN_ROOT}/teams/board/team.json" --project <repo root> --set <seat>.enabled=false … > <scratchpad>/team.resolved.json`, one `--set` per officer not seated. The roster stays out of the repository; only the decision doc lands there. Show the stderr summary line (and any warning) to the user. A non-zero exit: relay every error line and stop — nothing is spawned (this is also how a Codex seat without `iUseOrca` surfaces). An activated officer absent from `agents[]` (the project disabled it) is recorded like a veto. Seat names, role files, instructions, runtimes and models come from this file only.
+2. **Resolve the team**: `ak-resolve-team board --team "${CLAUDE_PLUGIN_ROOT}/teams/board/team.json" --project <repo root> --set <seat>.enabled=false … > <scratchpad>/team.resolved.json`, one `--set` per officer not seated. The roster stays out of the repository; only the decision doc lands there. Show the stderr summary line (and any warning) to the user. A non-zero exit: relay every error line and stop — nothing is spawned (this is also how a Codex seat without `teams.useOrca` surfaces). An activated officer absent from `agents[]` (the project disabled it) is recorded like a veto. Seat names, role files, instructions, runtimes and models come from this file only.
 3. Invoke the `spawn-team-with-command-model` skill before the first spawn.
 
 ## Phase 1 — independent positions

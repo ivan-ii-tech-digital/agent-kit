@@ -81,8 +81,3 @@ test("mergeVersion: loose bullets of a section with no ### go under ### Changed;
   assert.equal(mergeVersion(one, "3.0.0"), one);
 });
 
-test("tarArgs: a relative archive name, forward slashes for the target on win32", async () => {
-  const { tarArgs } = await import("../../scripts/lib/harness.ts");
-  assert.deepEqual(tarArgs("/tmp/out", "linux"), ["-x", "-f", "x.tar", "-C", "/tmp/out"]);
-  assert.deepEqual(tarArgs("C:\\Temp\\out", "win32"), ["-x", "-f", "x.tar", "-C", "C:/Temp/out"]);
-});

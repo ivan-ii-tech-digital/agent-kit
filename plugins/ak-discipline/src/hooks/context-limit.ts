@@ -1,7 +1,7 @@
 // ak-discipline hook check context-limit (hooks/main.mjs <event> context-limit)
 // event: PreToolUse|PostToolUse matcher: * decisions: deny|pass fails: open
 // writes: ${TMPDIR}/agent-kit-context-warned-<session>[-<agent>] network: none switch: none
-// Config context.warnTokens, context.stopTokens: past warn, context proposes the save, then /reflect; past stop, only saving runs.
+// Config context.warnTokens, context.stopTokens: past warn, context proposes the save, then /reflect (AK_UNATTENDED=on: save, push, report); past stop, only saving runs.
 
 import * as fs from "node:fs";
 import { shellPwd, akConfig, at, context, deny, normpath, text, tmpDir, type Payload, type Result } from "../lib.ts";
@@ -76,7 +76,7 @@ export default function contextLimit(p: Payload): Result | undefined {
   if (size === undefined) return;
 
   const save =
-    "run `ak-state save` from the work's worktree (`cd <worktree> && ak-state save`), then fill every section of the file it prints under .agent-kit/state/ (where it stopped, next step, done with evidence, failed — do not retry, open questions, files touched, last failing gate); this is what /ak-save does";
+    "run `ak-state save` from the work's worktree (`cd <worktree> && ak-state save`), then fill every section of the file it prints under .agent-kit/state/ (where it stopped, next step, done with evidence, tried and did not work (and why), open questions, files touched, last failing gate); this is what /ak-save does";
   const fresh =
     "then tell the user they may continue in a fresh session (/clear or a new claude) with /ak-resume <the file name without .md>. A teammate: SendMessage your lead the state file name instead; a subagent: name it in your final reply";
 
@@ -103,10 +103,16 @@ export default function contextLimit(p: Payload): Result | undefined {
       // touch failed: warn again next time
     }
     const atStop = stop ? `; at ${stop} only saving will run` : "";
+    const head = `agent-kit context limit: this context is about ${size} tokens, past context.warnTokens (${warn})${atStop}.`;
+    if (process.env.AK_UNATTENDED === "on")
+      return context(
+        "PostToolUse",
+        `${head} Unattended run (AK_UNATTENDED=on): nobody can answer, so save now without asking: ${save}. Then commit and push the work on its branch and report the state file name to whoever started this run: a teammate, or a session another session started, sends it with SendMessage; a subagent names it in its final reply.`,
+      );
     const below = stop ? `; it runs only below ${stop}` : "";
     return context(
       "PostToolUse",
-      `agent-kit context limit: this context is about ${size} tokens, past context.warnTokens (${warn})${atStop}. Propose to the user now to save the work for a fresh session (/ak-save), and save only on their yes (a teammate or subagent has no user to ask: it saves at once and skips /reflect): ${save}. Once saved and before the session closes, offer the user /reflect for the close-out (they type it; it never runs unprompted${below}); ${fresh}.`,
+      `${head} Propose to the user now to save the work for a fresh session (/ak-save), and save only on their yes (a teammate or subagent has no user to ask: it saves at once and skips /reflect): ${save}. Once saved and before the session closes, offer the user /reflect for the close-out (they type it; it never runs unprompted${below}); ${fresh}.`,
     );
   }
 }

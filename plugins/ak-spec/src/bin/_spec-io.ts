@@ -1,14 +1,13 @@
 // Imported by the ak-spec bins beside _spec-common.ts: the shell idioms they shared inline (`cd x && pwd -P`, `$(git ...)`,
-// the primary checkout, a file read as awk reads it), with forward slashes so a path compares with git's on Windows too.
+// the primary checkout, a file read as awk reads it).
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { git, shellPwd } from "../lib.ts";
 
-const slash = (p: string): string => p.replaceAll("\\", "/");
 // real(p): `cd p && pwd -P`; abs(p): `cd p && pwd` (the logical path).
-export const real = (p: string): string => slash(fs.realpathSync(path.resolve(shellPwd(), p)));
-export const abs = (p: string): string => slash(path.resolve(shellPwd(), p));
+export const real = (p: string): string => fs.realpathSync(path.resolve(shellPwd(), p));
+export const abs = (p: string): string => path.resolve(shellPwd(), p);
 
 // out(args, cwd): `$(git ...)` — stdout with its trailing newlines cut; ok: the exit status was 0.
 export function out(args: string[], cwd?: string): { ok: boolean; s: string } {
@@ -24,6 +23,26 @@ export function loud(args: string[], stdout: 1 | 2 | string = 1): boolean {
   } finally {
     if (typeof stdout === "string") fs.closeSync(fd);
   }
+}
+
+// catBatch(specs): `git cat-file --batch` of <commit>:<path> lines in one call; undefined for a missing one
+export function catBatch(specs: string[]): (string | undefined)[] {
+  const res: (string | undefined)[] = specs.map(() => undefined);
+  if (!specs.length) return res;
+  const r = spawnSync("git", ["cat-file", "--batch"], { input: `${specs.join("\n")}\n`, maxBuffer: 1 << 30 });
+  const b = r.stdout instanceof Buffer ? r.stdout : Buffer.alloc(0);
+  let p = 0;
+  for (let i = 0; i < specs.length; i++) {
+    const nl = b.indexOf(10, p);
+    if (nl < 0) break;
+    const m = / blob ([0-9]+)$/.exec(b.subarray(p, nl).toString());
+    p = nl + 1;
+    if (!m) continue; // "<spec> missing"
+    const n = Number(m[1]);
+    res[i] = b.subarray(p, p + n).toString("utf8");
+    p += n + 1;
+  }
+  return res;
 }
 
 // primaryRoot(cwd): the first worktree of `git worktree list --porcelain`.

@@ -2,7 +2,7 @@
   "workflow": "spec-specify",
   "teamFile": "{{KIT}}/teams/spec-specify/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": null,
   "phases": [
     0,

@@ -1,6 +1,6 @@
 {
   "name": "ak-core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "engines": {
     "claude-code": ">=2.1.139"
   },
@@ -16,8 +16,8 @@
     "name": "II-Tech Digital"
   },
   "license": "MIT",
-  "homepage": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
-  "repository": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
+  "homepage": "https://github.com/ivan-ii-tech-digital/agent-kit",
+  "repository": "https://github.com/ivan-ii-tech-digital/agent-kit",
   "keywords": [
     "bundle",
     "starter",

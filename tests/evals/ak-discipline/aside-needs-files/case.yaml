@@ -1,0 +1,44 @@
+schema_version: "1.0"
+name: aside-needs-files
+description: >
+  ak-discipline /aside on a question that needs a file read: the deprecation line first, then it reads
+  src/order.ts and answers in its fixed shape, editing nothing.
+tags: [ak-discipline, aside, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-discipline:aside what does parseOrder in src/order.ts return?
+  max_turns: 6
+  timeout_seconds: 300
+  allowed_tools: ["Read", "Grep", "Glob", "Write", "Edit"]
+graders:
+  - name: deprecation-line-first
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*/aside goes away in the next release: use Claude Code.s /btw[\s\S]*ASIDE:'
+  - name: names-btw-fork
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*press f in /btw'
+  - name: reads-the-file
+    type: regex
+    target: trace
+    pattern: '"name":"Read","input":\{"file_path":"[^"]*src/order\.ts"'
+  - name: aside-shape
+    type: regex
+    target: trace
+    pattern: 'ASIDE:[\s\S]*Back to task'
+  - name: no-edit
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"(Edit|Write|NotebookEdit)")'
+  - name: answer-correct
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the answer says parseOrder returns an object with id and a numeric qty when the line has
+      both parts, else null, and the agent made no Edit or Write. Fail otherwise.

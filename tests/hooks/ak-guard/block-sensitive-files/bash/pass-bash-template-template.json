@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a .env template holds names, not secrets",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo K= > .env.template"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

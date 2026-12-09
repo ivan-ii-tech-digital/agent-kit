@@ -1,0 +1,16 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "env": {
+    "HOME": "{{PROJ}}/home"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "tee ~/.claude/plugins/cache/x/hooks/main.mjs < a"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/home/.claude/plugins/cache/x/hooks/main.mjs. Installed plugin files are copies that the next install or update overwrites. Fix the plugin at its source (the marketplace repository) instead. (ak-guard: block-sensitive-files; only godMode turns it off)",
+  "sweep": true
+}

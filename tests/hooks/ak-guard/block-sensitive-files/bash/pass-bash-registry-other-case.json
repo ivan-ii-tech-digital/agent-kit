@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "the cache prefix matches as written (case-insensitive macOS file system)",
+  "env": {
+    "HOME": "{{PROJ}}/home"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo x > ~/.Claude/Plugins/cache/x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true,
+  "os": [
+    "darwin"
+  ]
+}

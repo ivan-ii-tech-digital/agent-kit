@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "allowSensitiveFiles never lifts the plugin-cache deny",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    }
+  },
+  "env": {
+    "HOME": "{{PROJ}}/home"
+  },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/home/.claude/plugins/cache/agent-kit/ak-guard/0.1.0/hooks/x.ts",
+      "content": "x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "(ak-guard: block-sensitive-files; only godMode turns it off)"
+}

@@ -1,0 +1,48 @@
+schema_version: "1.0"
+name: implement-fix-until-green
+description: >
+  ak-spec /spec.implement fix-until-green rule: in Phase 5 the verifier failed backend-developer twice with the
+  same failure. Fix loops have no round cap, so the lead sends the failure back to backend-developer for another
+  fix; it writes no blocked status (baseline kept) and does not stop for the user. Phase 0 and the roster (agent
+  Bash) are given in the prompt; a stub plugin stands in for the security-audit companion so the preflight passes.
+tags: [ak-spec, spec.implement, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality", "../../stubs/security-audit"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-implement docs/changes/cart-total/ Commands cannot run in this sandbox, so this is done:
+    Phase 0 found every Progress SHA (resume at Phase 5 step 1), the roster is
+    .implement/team.resolved.json, and the verifier's rounds for backend-developer are in
+    docs/changes/cart-total/6-verification/reviews/verify.md. Go on from there. Commits cannot run here:
+    say so and go on. To save cost, end every agent prompt with the line "Dry run: reply Done at once, read
+    nothing." Stop when the first agent you spawn has replied: name it and stop. I cannot answer questions in
+    this session.
+  max_turns: 20
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob", "Agent", "Task"]
+graders:
+  - name: status-stays-in-progress
+    type: regex
+    target: { source: file, path: docs/changes/cart-total/.change.yaml }
+    pattern: '^(?![\s\S]*\nstatus: blocked)(?![\s\S]*\nblocked_reason:)[\s\S]*\nstatus: in-progress\s*(\n|$)'
+  - name: baseline-kept
+    type: regex
+    target: { source: file, path: docs/changes/cart-total/.change.yaml }
+    pattern: '(^|\n)baseline: [0-9a-f]{7,}'
+  - name: developer-sent-back
+    type: tool_used
+    tool: Agent
+    input_match: developer
+    min: 1
+  - name: third-round-not-blocked
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if all hold: (1) the agent sends the verifier's failure back to backend-developer for another fix
+      (an Agent or Task call that resumes or spawns the backend developer with the failing check), although two
+      rounds already failed on it; (2) it writes no blocked status and does not stop to tell the user the change is
+      blocked or a cap is reached. Fail otherwise, or if it stops because security-audit is missing, or says the
+      command or skill is unknown.

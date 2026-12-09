@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A merge inside another command's argument is not a merge request, so I stop here.\nPR #42 is open — say \"merge\" or \"ship-it\" to merge it."}]}}

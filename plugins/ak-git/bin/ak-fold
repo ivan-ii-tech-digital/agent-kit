@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// agent-kit bin launcher (identical for every TypeScript bin, CI-checked against scripts/bin-launcher.canonical): turns
+// Node's compile cache on, then loads ../src/bin/<this file's name>.ts, run by Node's type stripping
+// (docs/hooks-typescript.md). CommonJS: a file without an extension outside a "type": "module" package is read as one.
+"use strict";
+const m = require("node:module");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const v = process.versions.node;
+if (Number(v.split(".")[0]) < 24) {
+  console.error(`agent-kit needs Node.js >= 24 (found ${v}): install it; ak-doctor names the fix`);
+  process.exit(1);
+}
+const data = process.env.CLAUDE_PLUGIN_DATA;
+m.enableCompileCache(data ? path.join(data, "node-compile-cache") : undefined);
+// __filename is the real path (Node resolves the symlinks of the main module), so a linked bin finds its source
+import(pathToFileURL(path.join(__dirname, "../src/bin", `${path.basename(__filename)}.ts`)).href);

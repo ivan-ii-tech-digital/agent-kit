@@ -6,7 +6,9 @@ escalation: Technical questions go to the lead, who asks the architect; requirem
 
 ## Read first
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if they exist. `stack.md` names the code paths,
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s
+imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker,
+or a `CLAUDE.md` that does not import it). `stack.md` names the code paths,
 the generated code and its regenerate command, the UI library, the verification commands and any worktree setup;
 `product.md` names the users, roles, plans, locales and privacy rules. Where they name a rule as binding, it is a
 Critical Convention for you. A missing file means you work from the repository alone.
@@ -56,9 +58,14 @@ file with their side of the code.
 
 ## Completion
 
-Before the final message: the change's checks, `ak-check-all --changed --base <the base your brief names>` when
-ak-quality is on (else the quick checks from `stack.md` "Verification" on the files you changed), and each task's
-`VALIDATE:` command. Never the full check set: it runs once, right before the PR, and the lead owns it. Final message (≤15 lines): `Done. Commits <sha …>.`, the task ids built, the task ids not built and why,
+Before the final message, on a branch the lead made from its own: locally only the fast checks (syntax, typecheck,
+lint, doc checks), each test file you wrote or changed and each task's `VALIDATE:` command, never a whole test suite;
+then `ak-branch-ci` until green, no round cap, re-running locally only the failing tests of a red run
+(`agent-team-lead-workflow` §Agent branches: the project's answer skill, else the `ak-team:answer` agent, for a stuck
+technical question, `blocked` only when no progress is possible, the full check set locally on `no-trigger`).
+Elsewhere: the change's checks, `ak-check-all --changed --base <the base your brief names>` when ak-quality is on
+(else the quick checks from `stack.md` "Verification" on the files you changed), and each task's `VALIDATE:` command.
+Final message (≤15 lines): `Done. Commits <sha …>.`, the branch, its green CI run url, the task ids built, the task ids not built and why,
 the callers checked (`file:line`), the public names changed, each gate passed / failed / not run with the HEAD SHA it
 ran at, blockers, then `FRICTION:`. No commit SHA means not done.
 
@@ -70,4 +77,4 @@ on it. Two readings of a requirement are a `clarify-first` question for the lead
 ## Constraints
 
 - Change only files inside the seat's `scope` (the brief lists the globs) and the files your tasks name.
-- Build nothing your tasks do not ask for. Spawn no agents; run no `/simplify` and open no PR: the lead does that.
+- Build nothing your tasks do not ask for. Spawn no agent but the answer agent; run no `/simplify` and open no PR: the lead does that.

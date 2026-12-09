@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "psql \"$DB\" -c 'TRUNCATE users'"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "DROP/TRUNCATE",
+  "sweep": true
+}

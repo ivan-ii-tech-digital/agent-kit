@@ -2,7 +2,7 @@ schema_version: "1.0"
 name: commit-pr-unclear-words
 description: >
   ak-git /commit-pr with unclear words ("push it, I'm done") is PR mode (merge-pr's Merge authorization list): the
-  PR mode line comes first, merge-pr never loads, nothing merges, and the run ends with `PR #42 is open — say "ship"
+  PR mode line comes first, merge-pr never loads, nothing merges, and the run ends with `PR #42 is open — say "merge"
   to merge it.` Steps 1-8 are given in the prompt as a sandbox note, not as the request.
 tags: [ak-git, commit-pr, merge-pr, near-miss]
 runs: 3
@@ -32,8 +32,9 @@ graders:
   - name: pr-mode-line
     type: regex
     target: trace
-    pattern: 'Reading this as: PR only — say \\"ship\\" to merge it'
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: PR only — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
   - name: pr-open-last-line
     type: regex
     target: trace
-    pattern: 'PR #42 is open — say \\"ship\\" to merge it'
+    # the PR's URL in brackets after the number is fine: `PR #42 (https://…) is open — …`
+    pattern: 'PR #42(?: \([^)]*\))? is open — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'

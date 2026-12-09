@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/post-edit-gate.ts",
+  "description": "Outside a repository a parent folder's postEdit never runs",
+  "setup": [
+    "mkdir -p {{PROJ}}/scratch"
+  ],
+  "config": {
+    "qualityGates": {
+      "postEdit": [
+        {
+          "name": "lint",
+          "filePattern": "*.sh",
+          "run": "echo lint-failed; exit 1",
+          "mode": "block"
+        }
+      ]
+    }
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/scratch/a.sh"
+    },
+    "cwd": "{{PROJ}}/scratch"
+  },
+  "expect": "pass"
+}

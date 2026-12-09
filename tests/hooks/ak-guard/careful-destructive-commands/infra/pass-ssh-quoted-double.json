@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "the command string of ssh is not read",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "ssh host \"kubectl delete ns x\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

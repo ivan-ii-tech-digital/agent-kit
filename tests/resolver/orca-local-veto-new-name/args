@@ -1,0 +1,6 @@
+--set
+ux-review.runtime=codex
+--set
+ux-review.model=gpt-5-codex
+--set
+ux-review.effort=high

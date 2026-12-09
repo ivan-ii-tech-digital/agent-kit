@@ -1,0 +1,20 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-notice.ts",
+  "description": "A session that already saw the notice sees nothing",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p \"$TMPDIR\" && : > \"$TMPDIR/agent-kit-config-notice-s-1\""
+  ],
+  "localConfig": {
+    "godMode": true
+  },
+  "payload": {
+    "session_id": "s-1",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "shown": false
+}

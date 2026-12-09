@@ -1,0 +1,6 @@
+schema: baux-pipeline
+description: "CSV export of the orders on the orders page"
+branch: feat/orders-export
+status: refined
+approved: 1a2b3c4
+created: 2026-12-01T09:00:00Z

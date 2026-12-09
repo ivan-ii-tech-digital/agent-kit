@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/confirm-prod-database.ts",
+  "config": {
+    "guardrails": {
+      "productionDatabases": [
+        {
+          "toolPattern": "^mcp__supabase__execute_sql$",
+          "projectRefs": [
+            "prod1"
+          ]
+        }
+      ]
+    }
+  },
+  "localConfig": {
+    "godMode": true
+  },
+  "payload": {
+    "tool_name": "mcp__supabase__execute_sql",
+    "tool_input": {
+      "project_id": "prod1",
+      "query": "delete from users"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

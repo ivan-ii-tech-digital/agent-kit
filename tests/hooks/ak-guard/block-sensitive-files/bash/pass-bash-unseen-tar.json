@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a writer outside the read list is not seen (README: What the guards do not see)",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "tar -xf a.tar"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

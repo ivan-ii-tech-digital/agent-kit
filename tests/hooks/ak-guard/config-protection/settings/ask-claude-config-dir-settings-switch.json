@@ -19,5 +19,5 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "ask",
-  "reasonContains": "HOOK_*"
+  "reasonContains": "kit switch"
 }

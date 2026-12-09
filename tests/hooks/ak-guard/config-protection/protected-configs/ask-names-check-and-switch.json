@@ -21,5 +21,5 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "ask",
-  "reasonContains": "(ak-guard: config-protection; HOOK_CONFIG_PROTECTION=off to disable)"
+  "reasonContains": "(ak-guard: config-protection; hooks.protectedConfigs: \"off\" to disable)"
 }

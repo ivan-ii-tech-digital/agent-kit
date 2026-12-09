@@ -1,0 +1,16 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "setup": [
+    "mkdir app"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "pushd app && echo K=1 > .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "Blocked write to sensitive file: ",
+  "sweep": true
+}

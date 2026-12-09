@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "/aside goes away in the next release: use Claude Code's /btw, which answers from what is already in the session. For a question that needs files read, press f in /btw to fork it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_04", "name": "Read", "input": {"file_path": "src/order.ts"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_04", "content": "export function parseOrder..."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "ASIDE: parseOrder returns { id, qty } for a line \"id,qty\", else null.\n\n— Back to task: nothing changed."}]}}

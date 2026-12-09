@@ -2,7 +2,7 @@
   "workflow": "spec-implement",
   "teamFile": "{{ROOT}}/plugins/ak-spec/teams/spec-implement/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": {
     "mode": "auto",
     "splitAbove": 30

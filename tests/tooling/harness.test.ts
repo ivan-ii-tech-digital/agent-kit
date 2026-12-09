@@ -68,9 +68,7 @@ test("git and listFiles", () => {
   const env = gitEnv();
   assert.equal(env.GIT_CONFIG_NOSYSTEM, "1");
   assert.equal(env.GIT_AUTHOR_EMAIL, "t@example.invalid");
-  // an empty file, not os.devNull: Git for Windows refuses \\.\nul ("unable to access")
-  assert.equal(readFileSync(env.GIT_CONFIG_GLOBAL!, "utf8"), "");
-  assert.notEqual(env.GIT_CONFIG_GLOBAL, devNull);
+  assert.equal(env.GIT_CONFIG_GLOBAL, devNull);
   process.env.GIT_CONFIG_GLOBAL = env.GIT_CONFIG_GLOBAL;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   git(d, "init", "-q");
@@ -90,6 +88,18 @@ test("pathWithout hides a tool but keeps the rest", () => {
   const env = { ...process.env, PATH: pathWithout(["jq"], d) };
   assert.equal(run("jq", ["--version"], { env }).code, 127);
   assert.equal(run("git", ["--version"], { env }).code, 0);
+});
+
+test("pathWithout and pathOnly drop the host's plugin bin folders", () => {
+  const host = join(tempDir("ak-pl"), "plugins", "ak-git", "bin");
+  mkdirSync(host, { recursive: true });
+  writeFileSync(join(host, "ak-hostonly"), "");
+  const saved = process.env.PATH;
+  process.env.PATH = `${host}${delimiter}${saved}`;
+  try {
+    assert.ok(!pathWithout(["jq"], tempDir("ak-pw2")).split(delimiter).some((p) => p.includes("/plugins/")));
+    assert.ok(!existsSync(join(pathOnly(["ak-hostonly"], tempDir("ak-po2")), "ak-hostonly")));
+  } finally { process.env.PATH = saved; }
 });
 
 test("pathOnly exposes just the named tools", () => {
@@ -166,7 +176,6 @@ test("a fake forge reply of 300 KB comes back whole through a pipe", () => {
   assert.equal(r2.out.length, big.length);
 });
 
-const WIN = process.platform === "win32";
 const put = (root: string, rel: string, body: string) => {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
   writeFileSync(join(root, rel), body);
@@ -183,11 +192,9 @@ test("macOS: a git stub runs the git xcrun names, skipping the /usr/bin/git shim
   const o = { platform: "darwin", path: shimDir, shim, find: () => real };
   const f = gitStub(join(d, "stub"), o);
   assert.equal(f, join(d, "stub/git"));
-  if (!WIN) {
-    const g = run(f, ["status", "a b"]);
-    assert.equal(g.code, 3);
-    assert.equal(g.out, "real status a b\n");
-  }
+  const g = run(f, ["status", "a b"]);
+  assert.equal(g.code, 3);
+  assert.equal(g.out, "real status a b\n");
   assert.equal(gitStub(join(d, "s1"), { ...o, platform: "linux" }), "", "only macOS has the shim");
   assert.equal(gitStub(join(d, "s2"), { ...o, path: [join(d, "xcode"), shimDir].join(delimiter) }), "", "another git first on PATH");
   assert.equal(gitStub(join(d, "s3"), { ...o, find: () => "" }), "", "xcrun names no git");

@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/post-bash-secret-notice.ts",
+  "payload": {
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "some-command"
+    },
+    "tool_response": {
+      "stdout": "aws_access_key_id = AKIAAAAAAAAAAAAAAAAA\n",
+      "stderr": ""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "[secret-notice]",
+  "description": "godMode keeps the secret notice",
+  "config": {
+    "godMode": true
+  }
+}

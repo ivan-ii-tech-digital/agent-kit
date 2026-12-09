@@ -1,8 +1,7 @@
 ---
 name: spec.from-code
-description: Write phase 0 (how the system works today) from the code, one epic per functional area with stories, ACs and edge cases, every id cited to path and line and checked by a fresh verifier; refresh reports drift and edits nothing.
+description: "Use when the user asks to write phase 0, how the system works today, from the code: one epic per functional area with stories, ACs and edge cases, every id cited to path and line and checked by a fresh verifier; refresh reports drift and edits nothing."
 argument-hint: "[--area <name> | refresh] [--files <n>] [--parallel <n>] [--epics <n>]"
-disable-model-invocation: true
 model: opus
 ---
 
@@ -25,9 +24,12 @@ independent and nobody negotiates.
 | (none) | | a first run, or the resume of one (committed epics are skipped) |
 | `--area <name>` | | one area: a new epic, or a redo of one no commit has touched since phase 0 |
 | `refresh` | | the drift report: read and follow `references/refresh.md`; it edits nothing |
-| `--files <n>` | 25 | files one miner reads |
-| `--parallel <n>` | 4 | miners running at once |
-| `--epics <n>` | 12 | epics written in one run; the rest are named for the next |
+| `--files <n>` | 25 | recommended files per miner: the size the map splits areas by; a miner reads past it when its entry points need it |
+| `--parallel <n>` | 4 | miners running at once; the next starts as one finishes, until every area is written |
+| `--epics <n>` | 12 | recommended epics per run (each is a miner, a verifier and your review); a larger map names it and still writes every area |
+
+The sizes are advice, never a cap: the user decides how much one run covers, and a project with many areas runs them
+all.
 
 ## Steps
 
@@ -54,17 +56,20 @@ independent and nobody negotiates.
    `first + 40·k`. Unused numbers stay retired.
 5. **Write.** Invoke `spawn-team-with-command-model` first. Spawn one `miner` per area, at most `--parallel` in one
    message (the next ones when a slot frees), each with the roster's `model` and `spawn`. Each prompt names its
-   `roleFile` and `instructionsFile`, `.agent-kit/stack.md` and `.agent-kit/product.md` when present, the templates
-   README, and: the area, its globs and entry files from the map, `<EPIC>` =
+   `roleFile` and `instructionsFile`, for a `fresh` miner `.agent-kit/stack.md`, `.agent-kit/product.md` and
+   the project's constitution when present (a subagent has them through `CLAUDE.md`'s imports), the templates README, and: the area, its globs and entry files from the map, `<EPIC>` =
    `<WT>/docs/phases/phase0-current-system/<area>` (absolute), `<WT>`, `READ_AT`, its `EP-n` and HR block, the other
-   areas with their ids, the change folders the user placed in this area, `--files`, the docs folders.
+   areas with their ids, the change folders the user placed in this area, `--files`, the docs folders. A miner that
+   ends with `NEED HR` is resumed with the next unused block of 40 (after every block handed out so far).
 6. **Mechanical checks,** per epic as its miner finishes, in `<WT>`: `ak-check-citations --root <WT>
    <EPIC>/evidence.md` (every `path:line` exists and its Evidence line is in the file), `ak-roadmap check --links
-   EP-n` and `ak-check-tasks <EPIC>` (placeholders, empty edge-case groups). Failures go back to that miner once
-   (resume it with the `FAIL` lines); what still fails goes to the user with the lines.
+   EP-n` and `ak-check-tasks <EPIC>` (placeholders, empty edge-case groups). Failures go back to that miner (resume
+   it with the `FAIL` lines) until they pass; what it can do nothing new for (the same `FAIL` again, or it cannot run)
+   blocks that epic: it goes to the user with the lines, is never
+   committed, and the run goes on with the other areas.
 7. **Verify.** One `verifier` per epic (the roster's `fresh` seat, so it never sees the miner's report or this
    conversation): its prompt names its role and instruction files, `<EPIC>`, `<WT>`, `Checked: <READ_AT>`, mode
-   `write` and its output `<scratchpad>/from-code/<area>.verify.md`. At its turn limit, resume it once. More than a
+   `write` and its output `<scratchpad>/from-code/<area>.verify.md`. At its turn limit, resume it, until it finishes or stops making progress (then the user). More than a
    third of the ids `REJECTED` (one misread line can sink a whole story): show the rows to the user and ask whether
    to redo the area instead. Else resume the miner with the `REJECTED` and `PLAUSIBLE` rows: it deletes the rejected lines (numbers retired) and tags the
    plausible ones `(unverified)`, nothing else. Run step 6 again.
@@ -74,7 +79,7 @@ independent and nobody negotiates.
    attribution). Then save the state as `/spec.roadmap` edit-protocol step 4 says, Next step = the next area.
 9. **Report.** Per epic: its id, the counts and the commit. Then, as the `fixing-found-bugs` skill says, every
    suspect line with its `path:line`: each is a candidate change request (`/spec.roadmap change`), never fixed here.
-   The conflicts and gaps for the user to settle, the files not read, the areas left for a next run (`--area`), and
+   The conflicts and gaps for the user to settle, the files not read, the blocked areas (redo with `--area`), and
    the AC and EC count no test case covers (phase 0 maps no tests; `/spec.verify` on an epic grades them later).
    Push and open a PR only when the user asks. Delete the scratchpad files. Stop every agent.
 

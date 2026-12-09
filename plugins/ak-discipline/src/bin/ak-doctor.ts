@@ -2,12 +2,42 @@
 // One line per check: "ok|warn|missing  <check> — <detail / fix>"; exit 1 if any missing. Never reads ~/.ssh.
 // --json: one JSON array of {status, check, detail} instead (same checks, same exit code; read by /kit-update).
 // --tools: only the tool lines (bash .. jq: the required ones incl. Node.js >= 24 and the gh, glab, ripgrep, python3 warns;
-// in a kit checkout also the gate tool gitleaks), no network; same exit rule.
+// in a kit checkout also the gate tool gitleaks), no network; same exit rule. On Windows every mode opens with a
+// supported OS warn.
 // Run by bin/ak-doctor, an sh preflight that reports a missing or old Node.js itself (this file cannot).
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { akConfig, at, devFallback, git, homeDir, run, runBin, SECRET_RE, shellPwd, text, tmpDir, truthy } from "../lib.ts";
+import {
+  accepted,
+  akConfig,
+  at,
+  branches,
+  brokenWhy,
+  configAbove,
+  DROPPED,
+  envName,
+  git,
+  homeDir,
+  HOOKS,
+  hookMode,
+  KEYS,
+  loadConfig,
+  merge,
+  OLD_KEYS,
+  OLD_SWITCHES,
+  reportEnv,
+  run,
+  runBin,
+  savedOptions,
+  SECRET_RE,
+  shellPwd,
+  shownKey,
+  switchWrites,
+  text,
+  tmpDir,
+  truthy,
+} from "../lib.ts";
 import { CFG_DIR, INSTALLED, installPath, runT, which } from "./_kit-common.ts";
 
 const MKT = "agent-kit";
@@ -88,38 +118,30 @@ function verCmp(a: string, b: string): number {
   return 0;
 }
 
-// Install hint for this OS (spec §6 "Required tools"): Linux apt, macOS Homebrew, Windows Git Bash. uname from PATH (CI
-// fakes it per case); native Windows without Git Bash has none, then Node's platform answers.
+// Install hint for this OS (spec §6 "Required tools"): Linux apt, macOS Homebrew. uname from PATH (CI fakes it per case);
+// with no uname, Node's platform answers. Windows is not supported: one warn first, then the Linux hints.
 const uname = run("uname", ["-s"]);
 const sys = uname.status === 0 ? firstLine(uname.stdout) : ({ darwin: "Darwin", win32: "MINGW" } as Record<string, string>)[process.platform] ?? "Linux";
-const os = sys === "Darwin" ? "macos" : /^(MINGW|MSYS|CYGWIN)/.test(sys) ? "windows" : "linux";
-const hint = (linux: string, macos: string, windows: string): string => (os === "macos" ? macos : os === "windows" ? windows : linux);
+const windows = /^(MINGW|MSYS|CYGWIN)/.test(sys);
+const os = sys === "Darwin" ? "macos" : "linux";
+const hint = (linux: string, macos: string): string => (os === "macos" ? macos : linux);
+// the same text as bin/ak-doctor's preflight (tests/doctor/tools.test.ts compares them)
+const UNSUPPORTED = "Windows is not supported; agent-kit supports Linux and macOS. Run Claude Code inside WSL 2, where the kit runs as on Linux";
 
 function main(): number {
+  if (windows) line("warn", "supported OS", UNSUPPORTED); // first in every mode; a warn leaves the exit code alone
   // ---------------------------------------------------------------- tools
   // bash: the kit's hooks and bins run on Node now; bash still runs the qualityGates commands (ak-check-all and the
-  // post-edit gate run them with bash -c) and the skills' commands run by Claude Code's Bash tool (Git Bash on Windows,
-  // which runs the kit's bin commands by their shebang). The WSL launcher (System32 or WindowsApps bash.exe) is never
-  // run: it starts WSL.
-  const bashWhy = "your qualityGates commands and the kit's skill commands run under it (on Windows Claude Code's Bash tool is Git Bash)";
+  // post-edit gate run them with bash -c) and the skills' commands run by Claude Code's Bash tool.
+  const bashWhy = "your qualityGates commands and the kit's skill commands run under it";
   const bashFix = hint(
     "install bash 5 from your package manager",
     'brew install bash, then put Homebrew first on PATH (eval "$(brew shellenv)" in your shell profile) so bash on PATH is it, not /bin/bash 3.2',
-    "install or update Git for Windows (gitforwindows.org) and start Claude Code from Git Bash or with Git's bin folder on PATH",
   );
-  let gbp = process.env.CLAUDE_CODE_GIT_BASH_PATH ?? "";
-  if (gbp && which("cygpath")) gbp = trimNl(run("cygpath", ["-u", gbp]).stdout);
   const bashPath = which("bash");
-  const isWsl = (p: string): boolean => /\/(system32|windowsapps)\/bash/i.test(p.replace(/\\/g, "/"));
   const B = "bash >= 4.4";
-  if (gbp && isWsl(gbp)) {
-    line("missing", B, `CLAUDE_CODE_GIT_BASH_PATH is the WSL launcher (${gbp}): Claude Code's Bash tool would run in WSL, not on this checkout; point it at Git Bash's bash.exe (C:\\Program Files\\Git\\bin\\bash.exe)`);
-  } else if (gbp && !isFile(gbp)) {
-    line("missing", B, `CLAUDE_CODE_GIT_BASH_PATH names no file (${gbp}): Claude Code finds no Git Bash for its Bash tool; point it at Git Bash's bash.exe`);
-  } else if (!bashPath) {
+  if (!bashPath) {
     line("missing", B, `no bash on PATH: ${bashWhy}; ${bashFix}`);
-  } else if (isWsl(bashPath)) {
-    line("missing", B, `the bash on PATH is the WSL launcher (${bashPath}): it would run in WSL, not Git Bash; ${bashFix}`);
   } else {
     const m = /^(\d+) (\d+) (.*)$/.exec(firstLine(run(bashPath, ["-c", 'echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]} $BASH_VERSION"']).stdout));
     if (!m) line("missing", B, `${bashPath} does not run as bash: ${bashWhy}; ${bashFix}`);
@@ -128,7 +150,7 @@ function main(): number {
   }
   const gitPath = which("git");
   if (gitPath) line("ok", "git present", gitPath);
-  else line("missing", "git present", `install git: ${hint("sudo apt install git", "xcode-select --install", "reinstall Git for Windows (gitforwindows.org); it ships git and Git Bash")}`);
+  else line("missing", "git present", `install git: ${hint("sudo apt install git", "xcode-select --install")}`);
   // perl and readlink -f: the bash hooks needed them; no hook or bin runs either now, so their absence is fine.
   const perlPath = which("perl");
   line("ok", "perl present", perlPath || "not needed: no agent-kit hook or command runs perl any more");
@@ -141,19 +163,19 @@ function main(): number {
   if (akForge) [forge = "", forgeHost = ""] = firstLine(runBin(akForge, ["which", "--offline"]).stdout).split(/\s+/);
   if (which("gh")) line("ok", "gh present", firstLine(run("gh", ["--version"]).stdout));
   else if (forge === "gitlab") line("ok", "gh present", "not needed: this project's forge is gitlab");
-  else line("warn", "gh present", `install the GitHub CLI and run gh auth login; merge-pr, sync and the release flow use it: ${hint("see cli.github.com", "brew install gh", "winget install GitHub.cli")}`);
+  else line("warn", "gh present", `install the GitHub CLI and run gh auth login; merge-pr, sync and the release flow use it: ${hint("see cli.github.com", "brew install gh")}`);
   if (forge === "gitlab") {
     if (which("glab")) line("ok", "glab present", firstLine(run("glab", ["--version"]).stdout));
-    else line("warn", "glab present", `install the GitLab CLI and run glab auth login --hostname ${forgeHost}; merge-pr, sync and the release flow use it on this project: ${hint("sudo snap install glab", "brew install glab", "winget install GLab.GLab")}`);
+    else line("warn", "glab present", `install the GitLab CLI and run glab auth login --hostname ${forgeHost}; merge-pr, sync and the release flow use it on this project: ${hint("sudo snap install glab", "brew install glab")}`);
   }
   // A binary on PATH: Claude Code's own rg shell function is not exported to scripts or other agents.
   const rg = which("rg");
   if (rg) line("ok", "ripgrep present", rg);
-  else line("warn", "ripgrep present", `the vet-external-agent-content scans need the rg binary: ${hint("sudo apt install ripgrep", "brew install ripgrep", "winget install BurntSushi.ripgrep.MSVC")}`);
-  // Run, not just found: Windows' python3 may be the Microsoft Store alias, which runs nothing.
+  else line("warn", "ripgrep present", `the vet-external-agent-content scans need the rg binary: ${hint("sudo apt install ripgrep", "brew install ripgrep")}`);
+  // Run, not just found: a python3 on PATH may be a stub that runs nothing.
   const py = run("python3", ["-c", "import sys; print(sys.version.split()[0])"]);
   if (ok(py) && trimNl(py.stdout)) line("ok", "python3 present", `Python ${trimNl(py.stdout)}`);
-  else line("warn", "python3 present", `/reflect and /context-audit run Python 3 scripts: ${hint("sudo apt install python3", "xcode-select --install", "install Python 3 from the Microsoft Store: the python.org installer adds python and py, not python3")}`);
+  else line("warn", "python3 present", `/reflect and /context-audit run Python 3 scripts: ${hint("sudo apt install python3", "xcode-select --install")}`);
   // The hooks and bins run on Node.js 24+ (type stripping, compile cache); bin/ak-doctor reports a missing or old one.
   line("ok", "Node.js >= 24", process.version);
   // ---------------------------------------------------------------- the kit's own CI gates' tools: warnings, and only in a kit
@@ -183,9 +205,9 @@ function main(): number {
     }
   }
   // jq: no hook needs it now; ak-config's filters, the vet scan and the skills' commands (merge-pr, release, /reflect,
-  // /ak-init) run it, with --rawfile (1.6+), and ak-config passes -b on Windows so a native jq.exe writes no CRLF.
+  // /ak-init) run it, with --rawfile (1.6+).
   const J = "jq >= 1.6";
-  const jqFix = hint("sudo apt install jq, or a release from jqlang.github.io/jq on an older distro", "brew install jq", "winget install jqlang.jq");
+  const jqFix = hint("sudo apt install jq, or a release from jqlang.github.io/jq on an older distro", "brew install jq");
   const jqv = run("jq", ["--version"]);
   const otherChecks = (): number => {
     if (!toolsOnly) line("warn", "other checks", "not checked: they need jq; install it and re-run");
@@ -199,9 +221,6 @@ function main(): number {
   // an unparseable version (a dev build) counts as new enough
   if (/^jq-1\.[0-5]([^0-9]|$)/.test(jqVer)) {
     line("missing", J, `${jqVer} is too old: the kit's jq commands read large texts with --rawfile (jq 1.6+); install jq >= 1.6 (${jqFix})`);
-  } else if (os === "windows" && !ok(run("jq", ["-b", "-n", "1"]))) {
-    line("missing", J, `${jqVer} rejects -b (--binary), which ak-config passes on Windows so a native jq.exe writes no CRLF; install jq >= 1.7 (${jqFix})`);
-    return otherChecks();
   } else {
     line("ok", J, jqVer);
   }
@@ -210,7 +229,6 @@ function main(): number {
   // ---------------------------------------------------------------- Claude Code
   // The hooks are registered in exec form (command + args, no shell), which Claude Code added in 2.1.139 (its
   // CHANGELOG: "Added hook `args: string[]` field (exec form)"); an older one cannot run them.
-  // shortcut: a claude that is a .cmd shim (npm install on Windows) does not spawn without a shell and reads as not found.
   const CC = "Claude Code >= 2.1.139";
   const cv = /^(\d+\.\d+\.\d+)/.exec(trimNl(runT(10, "claude", ["--version"]).stdout));
   if (!cv) line("warn", CC, "not checked: no claude command on PATH answers --version; the agent-kit hooks run in exec form, which needs Claude Code 2.1.139 or later");
@@ -226,6 +244,7 @@ function main(): number {
   const SELF_ROOT = process.env.CLAUDE_PLUGIN_ROOT || fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
   const CFG = `${ROOT}/.agent-kit/config.json`;
   const CFG_LOCAL = `${ROOT}/.agent-kit/config.local.json`;
+  const L = loadConfig(ROOT);
   const rel = (f: string): string => (f.startsWith(`${ROOT}/`) ? f.slice(ROOT.length + 1) : f);
   const installed = readJ(INSTALLED);
   const kitIds = (): string[] => Object.keys(isObj(at(installed, "plugins")) ? (at(installed, "plugins") as Obj) : {}).filter((k) => k.endsWith(`@${MKT}`));
@@ -260,7 +279,6 @@ function main(): number {
   if (isEnabled(`ak-team@${MKT}`)) {
     // tmux and the agent-teams flag matter only for teammate seats; a team that does not resolve counts as one.
     const mates: string[] = [];
-    const moves: string[] = [];
     const resolver = which("ak-resolve-team");
     if (resolver) {
       // Kit team files of the enabled bundles: ak-team's and ak-spec's teams/ next to their bin/ on PATH.
@@ -284,7 +302,6 @@ function main(): number {
             continue;
           }
           if (items(at(j, "agents")).some((a) => at(a, "spawn") === "teammate")) mates.push(wf);
-          for (const w of items(at(j, "warnings"))) if (typeof w === "string" && w.includes("from its old place")) moves.push(w);
         }
       }
     } else {
@@ -294,7 +311,7 @@ function main(): number {
       const need = `teammate seats in: ${mates.join(", ")}`;
       const tm = run("tmux", ["-V"]);
       if (ok(tm)) line("ok", "tmux present", trimNl(tm.stdout));
-      else line("missing", "tmux present", `install tmux: ${hint("sudo apt install tmux", "brew install tmux", "use WSL; tmux does not run in Git Bash")} (${need})`);
+      else line("missing", "tmux present", `install tmux: ${hint("sudo apt install tmux", "brew install tmux")} (${need})`);
       if (process.env.TMUX) line("ok", "lead inside tmux", "TMUX is set");
       else line("warn", "lead inside tmux", `start Claude Code inside a tmux session; teammate panes need it (${need})`);
       const teams =
@@ -304,11 +321,8 @@ function main(): number {
     } else {
       for (const c of ["tmux present", "lead inside tmux", "agent teams feature"]) line("ok", c, "skipped: no team has a teammate seat");
     }
-    // Project role and instruction overrides still read from .claude/teams/ (one release left), one file each.
-    if (moves.length > 0) for (const m of [...new Set(moves)].sort()) line("warn", "team overrides", m);
-    else line("ok", "team overrides", "nothing read from .claude/teams/");
   } else {
-    for (const c of ["tmux present", "lead inside tmux", "agent teams feature", "team overrides"]) line("ok", c, "skipped: ak-team not enabled");
+    for (const c of ["tmux present", "lead inside tmux", "agent teams feature"]) line("ok", c, "skipped: ak-team not enabled");
   }
 
   // ---------------------------------------------------------------- kit repository reachable
@@ -319,7 +333,7 @@ function main(): number {
   if (!isFile(`${SELF_ROOT}/.claude-plugin/plugin.json`)) {
     line("missing", R, `plugin root ${SELF_ROOT} does not resolve; reinstall: claude plugin install ak-discipline@${MKT}`);
   } else if (!srcType) {
-    line("missing", R, `marketplace ${MKT} not registered; machine A: claude plugin marketplace add <kit checkout>; other machines: claude plugin marketplace add II-Tech-Ivan-Ivanov/agent-kit`);
+    line("missing", R, `marketplace ${MKT} not registered; machine A: claude plugin marketplace add <kit checkout>; other machines: claude plugin marketplace add ivan-ii-tech-digital/agent-kit`);
   } else if (srcType === "github" || srcType === "git") {
     // the user's own ssh command (env, then core.sshCommand) stays; BatchMode is appended, as ak-git does
     const cs = git(["-C", loc, "config", "core.sshCommand"]);
@@ -367,25 +381,28 @@ function main(): number {
 
   // ---------------------------------------------------------------- kit plugins current: each enabled user-scope kit plugin
   // against the local marketplace catalog. The catalog is as fresh as the last `claude plugin marketplace update`;
-  // /kit-update refreshes it first.
+  // /kit-update refreshes it first. A directory marketplace has no version to compare: its plugins load in place.
   let behind = false;
   let current = 0;
   const catalog = readJ(`${loc}/.claude-plugin/marketplace.json`);
-  for (const id of kitIds()) {
-    for (const r of userRows(id)) {
-      if (!isEnabled(id)) continue;
-      const iv = text(r.version);
-      const name = id.slice(0, id.lastIndexOf("@"));
-      const src = items(at(catalog, "plugins")).map((p) => at(p, "name") === name && at(p, "source")).find((s) => typeof s === "string") as string | undefined;
-      const cv = src ? text(at(readJ(`${loc}/${src}/.claude-plugin/plugin.json`), "version")) : "";
-      if (!iv || !src || !cv) continue;
-      if (iv !== cv && verCmp(iv, cv) < 0) {
-        behind = true;
-        line("warn", "kit plugins current", `${id} ${iv} -> ${cv} in the marketplace; run /kit-update (or: claude plugin update ${id} --scope user)`);
-      } else current++;
+  if (srcType === "directory") line("ok", "kit plugins current", `the ${MKT} marketplace is the directory ${loc}: its plugins load in place, as current as that checkout (update it there: git pull)`);
+  else {
+    for (const id of kitIds()) {
+      for (const r of userRows(id)) {
+        if (!isEnabled(id)) continue;
+        const iv = text(r.version);
+        const name = id.slice(0, id.lastIndexOf("@"));
+        const src = items(at(catalog, "plugins")).map((p) => at(p, "name") === name && at(p, "source")).find((s) => typeof s === "string") as string | undefined;
+        const cv = src ? text(at(readJ(`${loc}/${src}/.claude-plugin/plugin.json`), "version")) : "";
+        if (!iv || !src || !cv) continue;
+        if (iv !== cv && verCmp(iv, cv) < 0) {
+          behind = true;
+          line("warn", "kit plugins current", `${id} ${iv} -> ${cv} in the marketplace; run /kit-update (or: claude plugin update ${id} --scope user)`);
+        } else current++;
+      }
     }
+    if (!behind) line("ok", "kit plugins current", `${current} enabled ${MKT} plugin(s) match the local marketplace catalog (refresh it: /kit-update check)`);
   }
-  if (!behind) line("ok", "kit plugins current", `${current} enabled ${MKT} plugin(s) match the local marketplace catalog (refresh it: /kit-update check)`);
 
   // ---------------------------------------------------------------- kit dependencies: `claude plugin update` never
   // installs a dependency a new version adds
@@ -413,7 +430,8 @@ function main(): number {
   else {
     const scratch = fs.mkdtempSync(path.join(tmpDir(), "ak-doctor-hook-"));
     const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: guard };
-    for (const k of ["HOOK_CAREFUL", "CLAUDE_PLUGIN_OPTION_HOOK_CAREFUL", "AK_UNATTENDED", "CLAUDE_PLUGIN_DATA"]) delete env[k];
+    for (const k of Object.keys(env)) if (/^(HOOK_|CLAUDE_PLUGIN_OPTION_HOOK_)/.test(k)) delete env[k];
+    for (const k of ["AK_UNATTENDED", "CLAUDE_PLUGIN_DATA"]) delete env[k];
     const payload = { hook_event_name: "PreToolUse", session_id: "ak-doctor", cwd: scratch, tool_name: "Bash", tool_input: { command: "git reset --hard" } };
     const r = runT(20, process.execPath, [`${guard}/hooks/main.mjs`, "PreToolUse", "careful-destructive-commands"], { cwd: scratch, env, input: JSON.stringify(payload) });
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -585,13 +603,13 @@ function main(): number {
   }
   let effective: Obj = {};
   if (layers.every(isObj)) {
-    for (const l of layers) effective = mergeObj(effective, l as Obj);
+    for (const l of layers) effective = merge(effective, l) as Obj;
     effective = Object.fromEntries(Object.entries(effective).filter(([, v]) => v !== false));
   }
   if (Object.keys(effective).length === 0) {
     line("ok", "companions", "no effective companions listed");
   } else {
-    // Only the kit list vouches (SPEC §8.4: a vetted ref lands by a kit PR): an entry whose install, id or vetted comes
+    // Only the kit list vouches (a vetted ref lands by a kit PR): an entry whose install, id or vetted comes
     // from the project's config is shown as unvetted, whatever its vetted says.
     const fromProj = new Set<string>();
     for (const f of projFiles) {
@@ -633,7 +651,7 @@ function main(): number {
       } else if (isDir(`${CFG_DIR}/skills/${id}`)) line("ok", C, `installed (skills dir)${suffix}`);
       else if (isDir(`${ROOT}/.claude/skills/${id}`)) line("ok", C, `vendored in this project${suffix}; install the upstream companion instead`);
       // A Skills CLI (`npx skills add --global`) copy that never got linked into the Claude Code skills dir. The fix
-      // prints ~ paths like the install lines (they work in bash, zsh and Git Bash; a C:\ path does not survive Git Bash).
+      // prints ~ paths like the install lines (they work in bash and zsh).
       else if (isDir(`${homeDir()}/.agents/skills/${id}`)) {
         let fix = `mkdir -p ~/.claude/skills; ln -s ~/.agents/skills/${id} ~/.claude/skills/${id}`;
         if (process.env.CLAUDE_CONFIG_DIR) fix = fix.replaceAll("~/.claude", CFG_DIR);
@@ -642,11 +660,45 @@ function main(): number {
     }
   }
 
-  // ---------------------------------------------------------------- config keys: data/config-keys.json (dotted paths;
+  // ---------------------------------------------------------------- config files: which files the kit reads, the broken
+  // ones (line and column, never their text), the primary checkout's local file, a .agent-kit/ above the repository
+  {
+    const name = (f: string) => (f.startsWith(`${ROOT}/`) ? rel(f) : f);
+    for (const b of L.broken)
+      line("missing", "config files", `${name(b.file)} ${brokenWhy(b)}: until it is fixed the kit ignores this file and uses the kit default and the other file`);
+    const read = [L.main && L.mainFile, L.local && L.localFile].filter((f): f is string => !!f).map(name);
+    if (read.length) line("ok", "config files", `kit default + ${read.join(" + ")}; ak-config --explain shows every value and its source`);
+    else line("ok", "config files", "no .agent-kit/config.json or config.local.json: the kit runs on its defaults; ak-config --explain shows every value and its source");
+    if (L.primary) line("ok", "config files", `this worktree has no .agent-kit/config.local.json; the primary checkout's (${L.primary}/.agent-kit/config.local.json) is read`);
+    const up = L.dir ? undefined : configAbove(ROOT);
+    if (up) line("warn", "config files", `${up}/.agent-kit/ sits above this repository and is no longer read; copy what you need into ${ROOT}/.agent-kit/config.json`);
+  }
+  // ---------------------------------------------------------------- god mode: a warning whenever it is on, naming its file
+  if (L.config.godMode === true) {
+    const local = at(L.local, "godMode") === true;
+    const f = (local ? L.localFile : L.mainFile) ?? CFG;
+    let link = false;
+    try {
+      link = fs.lstatSync(f).isSymbolicLink();
+    } catch {
+      // gone
+    }
+    const shown = f.startsWith(`${ROOT}/`) ? rel(f) : f;
+    line(
+      "warn",
+      "god mode",
+      `"godMode": true in ${shown}: every kit guard and check that denies, asks or blocks is off for ${local ? "you on this machine" : "everyone using this project"}, agents included; set it to false or remove it to turn them back on${link ? ` (${shown} is linked into every worktree of this checkout)` : ""}`,
+    );
+  } else line("ok", "god mode", "off");
+
+  // ---------------------------------------------------------------- config keys: lib's KEYS, old names and dropped keys (dotted paths;
   // "<path>.*" an open map), plus any top-level key a newer ak-team's resolver knows, as an open map; an unknown key
   // names the closest known one at its level
-  const keysFile = readJ(`${SELF_ROOT}/data/config-keys.json`);
-  let knownKeys: string[] = items(at(keysFile, "keys")).filter((k): k is string => typeof k === "string");
+  // the open maps: any key below them is valid (ak-team checks teams itself)
+  const OPEN = ["review.pathChecklists", "teams", "companions", "context.budgets", "contextBudgets", "skills.providers"]; // old and dropped names too
+  let knownKeys: string[] = [...KEYS, ...OLD_KEYS.map(([old]) => old), ...DROPPED].map((k) => (OPEN.includes(k) ? `${k}.*` : k));
+  for (const o of OPEN) if (!knownKeys.includes(`${o}.*`)) knownKeys.push(`${o}.*`);
+  knownKeys = knownKeys.filter((k) => !OPEN.some((o) => k.startsWith(`${o}.`) && k !== `${o}.*`));
   const resolver = which("ak-resolve-team");
   if (resolver) {
     const top = new Set(knownKeys.map((k) => k.split(".")[0]));
@@ -678,43 +730,56 @@ function main(): number {
     // config.local.json may be empty or null (ak_config merges it as {}); config.json must be an object
     const vs = slurp(f);
     const valid = vs !== undefined && (f === CFG ? vs.length === 1 && isObj(vs[0]) : vs.length === 0 || (vs.length === 1 && (isObj(vs[0]) || vs[0] === null)));
-    if (!valid) {
-      line("missing", "config keys", `${r} is not a valid JSON object; fix the syntax (until then every hook reads no config)`);
-      continue;
-    }
+    if (!valid) continue; // named under config files
+
     const o = isObj(vs[0]) ? vs[0] : {};
-    // a protectedBranches entry of only * (a glob) matches every branch: the commit guard would deny every commit
-    const pbs = o.protectedBranches;
-    if (Array.isArray(pbs) && pbs.some((b) => typeof b === "string" && /^[*]+$/.test(b))) {
-      line("warn", "protected branches", `${r}: a protectedBranches entry is only *, which protects every branch (every commit is denied); list the branches or narrower globs (release/*)`);
-    }
-    if (knownKeys.length === 0) {
-      line("warn", "config keys", `${r} unknown keys not checked: ${SELF_ROOT}/data/config-keys.json is missing; reinstall ak-discipline`);
-      continue;
-    }
+    // a protected entry of only * (a glob) matches every branch: the commit guard would deny every commit
+    for (const [pkey, list] of [["git.branches.protected", at(o, "git", "branches", "protected")], ["protectedBranches", o.protectedBranches]] as const) // the old name too
+      if (items(list).some((b) => typeof b === "string" && /^[*]+$/.test(b)))
+        line("warn", "protected branches", `${r}: a ${pkey} entry is only *, which protects every branch (every commit is denied); list the branches or narrower globs (release/*)`);
     const bad = unknownKeys(o, []);
     for (const [key, lvl] of bad) {
       const leaf = key.slice(key.lastIndexOf(".") + 1);
       const close = closest(leaf, lvl);
       const guess = close ? ` (did you mean ${key.slice(0, key.length - leaf.length)}${close}?)` : "";
-      line("warn", "config keys", `${r}: unknown key ${key}${guess}; hooks ignore it, rename or remove it`);
+      line("warn", "config keys", `${r}: unknown key ${shownKey(key)}${guess}; hooks ignore it, rename or remove it`);
     }
     if (bad.length === 0) line("ok", "config keys", `${r} valid`);
   }
   if (!cfgSeen) line("ok", "config keys", "skipped: no .agent-kit/config.json");
 
   // ---------------------------------------------------------------- working branch (report only):
-  // branchStrategy.development, else origin/HEAD, else the first protectedBranches name, else main; with no
-  // branchStrategy and protectedBranches naming another branch first, say which one the kit takes
+  // git.branches.development, else origin/HEAD, else the first protected name, else main; with none set and the
+  // protected list naming another branch first, say which one the kit takes
   if (isFile(CFG)) {
-    const wb = firstLine(text(at(rootCfg, "branchStrategy", "development")));
-    const pb = devFallback(rootCfg) ?? "";
+    const b = branches(rootCfg);
+    const wb = firstLine(text(at(rootCfg, "git", "branches", "development")));
+    const pb = b.protected.find((v) => !/[*?[]/.test(v)) ?? "";
     const oh = trimNl(git(["-C", ROOT, "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).stdout).replace(/^origin\//, "");
-    const bsFix = 'set "branchStrategy": {"development": "<the branch work starts from>"} in .agent-kit/config.json (/ak-init proposes it)';
-    if (wb) line("ok", "working branch", `${wb} (branchStrategy.development)`);
-    else if (oh && pb && oh !== pb) line("warn", "working branch", `no branchStrategy.development: the kit takes ${oh} (origin/HEAD), but protectedBranches names ${pb} first; if work starts from ${pb}, ${bsFix}`);
-    else if (oh) line("ok", "working branch", `${oh} (origin/HEAD; no branchStrategy.development)`);
-    else line("ok", "working branch", `${pb || "main"} (no branchStrategy.development and no origin/HEAD; ${bsFix} to pin it)`);
+    const bsFix = 'set "git": {"branches": {"development": "<the branch work starts from>"}} in .agent-kit/config.json (/ak-init proposes it)';
+    if (wb) line("ok", "working branch", `${wb} (git.branches.development)`);
+    else if (oh && pb && oh !== pb) line("warn", "working branch", `no git.branches.development: the kit takes ${oh} (origin/HEAD), but git.branches.protected names ${pb} first; if work starts from ${pb}, ${bsFix}`);
+    else if (oh) line("ok", "working branch", `${oh} (origin/HEAD; no git.branches.development)`);
+    else line("ok", "working branch", `${pb || "main"} (no git.branches.development and no origin/HEAD; ${bsFix} to pin it)`);
+  }
+
+  // ---------------------------------------------------------------- branch guard (report only): ak-git's git hooks keep the
+  // protected branches protected when the Claude Code guards are off; no protected branch or no ak-branch-guard: no line
+  const bg = which("ak-branch-guard");
+  if (bg && branches(L.config).names.some(Boolean)) {
+    const st = runBin(bg, ["status"], { cwd: ROOT, timeoutMs: 10000 });
+    const bad = st.stdout.split("\n").flatMap((l) => (/^(missing|stale|foreign|replaced|broken)\s+\S/.test(l) ? [l.trim().replace(/\s+/, " ")] : []));
+    if (ok(st)) line("ok", "branch guard", "the git hooks keep the protected branches protected outside Claude Code too (ak-branch-guard status)");
+    else {
+      // broken: a current hook whose Node part cannot run, which install would write again unchanged; install keeps a
+      // hook it did not write (a hooks manager's, the project's) and runs it after the guard's check
+      const broke = bad.some((b) => b.startsWith("broken "));
+      const fix = broke ? "fix the error named, then run ak-branch-guard status again"
+        : bad.some((b) => /^(foreign|replaced) /.test(b))
+        ? "run ak-branch-guard install (it keeps that hook and runs it after the guard's check)"
+        : "run ak-branch-guard install";
+      line("warn", "branch guard", `${bad.length ? bad.join(", ") : `ak-branch-guard status exit ${st.status ?? "none"}`}: the git hooks that keep protected branches protected when the Claude Code guards are off (god mode, another tool, a plain terminal) ${broke ? "cannot run" : "are not current"}; ${fix}`);
+    }
   }
 
   // ---------------------------------------------------------------- config.local.json ignored (spec section 4: per-machine
@@ -756,15 +821,14 @@ function main(): number {
     const slow: string[] = [];
     for (const e of items(at(rootCfg, "qualityGates", "postEdit"))) {
       const r = at(e, "run");
-      if (truthy(r) && !(typeof r === "string" && r.includes("AK_FILE"))) slow.push(str(alt(at(e, "name"), "gate")));
+      if (truthy(r) && !(typeof r === "string" && /AK_(EDITED_)?FILE/.test(r))) slow.push(str(alt(at(e, "name"), "gate")));
     }
     if (slow.length === 0) line("ok", "postEdit entries", "none checks more than the edited file");
-    else line("warn", "postEdit entries", `qualityGates.postEdit run(s) that never name $AK_FILE check more than the edited file after every edit: ${slow.join(", ")}; make them per-file or move them to qualityGates.stop (ak-check-all --stop runs those in the background)`);
+    else line("warn", "postEdit entries", `qualityGates.postEdit run(s) that never name $AK_EDITED_FILE check more than the edited file after every edit: ${slow.join(", ")}; make them per-file or move them to qualityGates.endOfTurn (ak-check-all --stop runs those in the background)`);
   }
 
   // ---------------------------------------------------------------- context imports (report only): CLAUDE.md imports the
-  // project context, so every agent that loads CLAUDE.md sees it; an imported file loads into every session, so one over
-  // 200 lines (Claude Code's CLAUDE.md size guidance) warns
+  // project context, so every agent that loads CLAUDE.md sees it
   if (!isFile(CFG)) {
     line("ok", "context imports", "skipped: no .agent-kit/config.json");
   } else {
@@ -772,25 +836,9 @@ function main(): number {
     if (isFile(`${ROOT}/docs/constitution.md`)) imp.push("@docs/constitution.md");
     const mdLines = [`${ROOT}/CLAUDE.md`, `${ROOT}/.claude/CLAUDE.md`].flatMap((f) => (isFile(f) ? fs.readFileSync(f, "utf8").split(/\r?\n/) : []));
     const absent: string[] = [];
-    const big: string[] = [];
-    for (const l of imp) {
-      if (!mdLines.includes(l)) {
-        absent.push(l);
-        continue;
-      }
-      const f = `${ROOT}/${l.slice(1)}`;
-      const n = isFile(f) ? (fs.readFileSync(f, "utf8").match(/\n/g) ?? []).length : 0;
-      if (n > 200) big.push(`${l.slice(1)} (${n} lines)`);
-    }
+    for (const l of imp) if (!mdLines.includes(l)) absent.push(l);
     if (absent.length === 0) line("ok", "context imports", `CLAUDE.md imports ${imp.join(" ")}`);
     else line("warn", "context imports", `add these lines to CLAUDE.md, each on its own line, so every agent loads the project context (/ak-init does it): ${absent.join(" ")}`);
-    if (big.length > 0) line("warn", "context import size", `${big.join(", ")} over 200 lines, loaded into every session; trim it or move detail to a file agents read on demand`);
-  }
-
-  // ---------------------------------------------------------------- tech-audit folder (one release after the rename):
-  // /tech.audit wrote docs/audit/<run>/fix-queue.md before. Warns while any old run is left, also beside docs/tech-audit/.
-  if (names(ROOT, "docs/audit", "").some((run) => fs.existsSync(`${ROOT}/docs/audit/${run}/fix-queue.md`))) {
-    line("warn", "tech-audit folder", "docs/audit/ is the /tech.audit folder before its rename; run: mkdir -p docs/tech-audit && mv docs/audit/*/ docs/tech-audit/ && rmdir docs/audit");
   }
 
   // ---------------------------------------------------------------- archive guard (ak-spec; report only): agents read
@@ -806,43 +854,80 @@ function main(): number {
     for (const ch of ["archive deny rule", "archive .ignore"]) line("ok", ch, "skipped: ak-spec not enabled");
   }
 
-  // ---------------------------------------------------------------- hook switches (report only): a HOOK_* settings env value
-  // wins over the kit plugin's switch option, and /config does not show it. The switches are the boolean hook_*
-  // userConfig keys of the user-scope kit plugins.
-  const switches = new Set<string>();
-  for (const id of kitIds()) {
-    for (const r of userRows(id)) {
-      const ip = text(r.installPath);
-      if (!ip) continue;
-      const uc = alt(at(readJ(`${ip}/.claude-plugin/plugin.json`), "userConfig"), {});
-      if (isObj(uc)) for (const [k, v] of Object.entries(uc)) if (/^hook_[a-z0-9_]+$/.test(k) && at(v, "type") === "boolean") switches.add(k);
+  // ---------------------------------------------------------------- hook switches (report only): invalid values, old
+  // HOOK_* env entries, committed new ones and saved /config options; the fix for each is one complete fragment
+  {
+    const { env, where } = reportEnv(ROOT);
+    const fileName = (layer: "local" | "main") => (layer === "local" ? (L.primary ? `${L.primary}/.agent-kit/config.local.json` : ".agent-kit/config.local.json") : ".agent-kit/config.json");
+    const frag = (pairs: [string, string][]) => `"hooks": { ${pairs.map(([k, v]) => `"${k}": "${v}"`).join(", ")} }`;
+    const sw: string[] = [];
+    for (const g of L.invalid.filter((x) => x.key === "hooks"))
+      sw.push(`hooks is ${JSON.stringify(g.value)} in ${rel(g.file).startsWith(".agent-kit/") ? rel(g.file) : g.file}: write it as an object, "hooks": { "<name>": "off" | "on" | "strict" }; until then the lower layer's switches apply`);
+    for (const h of HOOKS) {
+      const m = hookMode(h.key, L, env);
+      for (const i of m.invalid) {
+        const fix = h.key === "sensitiveFiles" ? 'use "on" or "strict"; to let agents read and edit secret files set "guardrails": { "allowSensitiveFiles": true }' : `use ${accepted(h.key)}`;
+        if (i.layer === "env") sw.push(`${envName(h.key)}=${String(i.value)} in ${where[envName(h.key)] ?? "shell"} env is not ${accepted(h.key)}; it is ignored`);
+        else sw.push(`hooks.${h.key} is ${JSON.stringify(i.value)} in ${fileName(i.layer)}: ${fix}; until then "${m.mode}" from ${m.source.layer === "main" ? ".agent-kit/config.json" : m.source.layer === "env" ? "env" : "the kit default"} applies`);
+      }
+      const e = envName(h.key);
+      if (where[e] === ".claude/settings.json")
+        sw.push(`${e}=${env[e]} in .claude/settings.json env sets this for everyone and is easy to miss: move it to "hooks": { "${h.key}": "${env[e]}" } in .agent-kit/config.json`);
     }
-  }
-  let over = false;
-  for (const key of [...switches].sort()) {
-    const K = key.toUpperCase();
-    for (const f of [LOCAL_SETTINGS, PROJ_SETTINGS, USER_SETTINGS]) {
-      const s = readJ(f);
-      const v = isObj(s) ? text(at(s, "env", K)) : "";
-      if (!v) continue;
-      over = true;
-      line("warn", "hook switches", `switch ${key} overridden by ${K}=${v} in ${rel(f)} env; remove it there to use the option (/config)`);
-      break;
+    // old env names: what to write, and which keys already have a new name set
+    const isSet = (k: string) => ["env", "local", "main"].includes(hookMode(k, L, env).source.layer);
+    const olds = [...new Set(OLD_SWITCHES.map((o) => o.old))].filter((o) => !HOOKS.some((h) => envName(h.key) === o) && env[o]);
+    for (const o of olds) {
+      const v = env[o] as string;
+      const w = switchWrites(o.toLowerCase(), v);
+      // a value equal to the kit default changes nothing: left out of the advice
+      const pairs: [string, string][] = ("writes" in w ? w.writes : []).filter(([k, x]) => HOOKS.find((h) => h.key === k)?.def !== x || isSet(k));
+      const left = pairs.filter(([k]) => !isSet(k));
+      const ignored = pairs.filter(([k]) => isSet(k)).map(([k]) => `hooks.${k}`);
+      if (!left.length && ignored.length) sw.push(`${o} in ${where[o] ?? "shell"} env is ignored because ${ignored.join(" and ")} ${ignored.length > 1 ? "are" : "is"} also set; remove ${o}`);
+      else
+        sw.push(
+          `${o}=${v} in ${where[o] ?? "shell"} env is an old name${ignored.length ? ` (ignored for ${ignored.join(", ")}, which ${ignored.length > 1 ? "are" : "is"} also set)` : ""}: write ${frag(left.length ? left : pairs)} in .agent-kit/config.json (team) or config.local.json (you), and remove the env line; it works until the next release`,
+        );
     }
-  }
-  if (!over) line("ok", "hook switches", "no HOOK_* settings env value overrides a kit switch option");
+    for (const s of savedOptions()) {
+      const w = switchWrites(s.id, String(s.value));
+      for (const [k, v] of "writes" in w ? w.writes : [])
+        sw.push(`the /config option ${s.id}=${s.value} (${s.plugin}) is still read until the next release: run ak-switch ${k} ${v} to keep it for this project, or put ${envName(k)}=${v} in ~/.claude/settings.json env for every project`);
+    }
+    for (const l of sw) line("warn", "hook switches", l);
+    if (!sw.length) line("ok", "hook switches", "every hook switch is set in .agent-kit/ or by the kit default");
 
-  // ---------------------------------------------------------------- Orca: on when some team resolves iUseOrca true, in
-  // ak-resolve-team's order (team level local, then project, over top level local, then project); a local top-level
-  // false vetoes every team
-  const pc = alt(readJ(CFG), {}) as Obj;
-  const lc = alt(readJ(CFG_LOCAL), {}) as Obj;
+    // old config names, per file; a group of the wrong type; AK_FILE in a postEdit run; dropped keys
+    const on: string[] = [];
+    for (const o of L.old)
+      on.push(o.ignored ? `${rel(o.file)}: ${o.old} is ignored because ${o.now} is also set; remove ${o.old}` : `${rel(o.file)}: ${o.old} is now ${o.now}; the old name works until the next release`);
+    for (const g of L.invalid.filter((x) => x.key !== "hooks"))
+      on.push(`${rel(g.file)}: ${g.key} is ${JSON.stringify(g.value)}, not an object; it is ignored and the lower layer's ${g.key} applies`);
+    for (const e of items(at(L.config, "qualityGates", "postEdit"))) {
+      const r = at(e, "run");
+      if (typeof r === "string" && /\$(AK_FILE|\{AK_FILE\})(?![A-Za-z0-9_])/.test(r))
+        on.push(`qualityGates.postEdit "${str(alt(at(e, "name"), "gate"))}" reads AK_FILE: use AK_EDITED_FILE; AK_FILE is set until the next release`);
+    }
+    for (const [v, f] of [[L.main, L.mainFile], [L.local, L.localFile]] as const)
+      for (const d of DROPPED) if (f && at(v, ...d.split(".")) !== undefined) on.push(`${rel(f)}: ${d} is no longer read (it never had an effect); remove it`);
+    for (const l of on) line("warn", "old config names", l);
+    if (!on.length) line("ok", "old config names", "none");
+  }
+
+  // ---------------------------------------------------------------- Orca: on when some team resolves useOrca true, in
+  // ak-resolve-team's order (team level local, then project, over top level local, then project; each useOrca, then
+  // the old iUseOrca); teams.useOrca false in the local file vetoes every team
+  const pc = (L.main ?? {}) as Obj;
+  const lc = (L.local ?? {}) as Obj;
   const pick = (a: unknown, b: unknown): unknown => (a === null || a === undefined ? b : a);
-  const teamsOf = (cfg: unknown): Obj => (isObj(at(cfg, "teams")) ? (at(cfg, "teams") as Obj) : {});
-  const torca = (cfg: unknown, w: string): unknown => (isObj(teamsOf(cfg)[w]) ? (teamsOf(cfg)[w] as Obj).iUseOrca : null);
+  const teamsOf = (cfg: unknown): Obj => Object.fromEntries(Object.entries(isObj(at(cfg, "teams")) ? (at(cfg, "teams") as Obj) : {}).filter(([k]) => k !== "useOrca"));
+  // each new name, then its old one (read until the next release)
+  const torca = (cfg: unknown, w: string): unknown => (isObj(teamsOf(cfg)[w]) ? pick((teamsOf(cfg)[w] as Obj).useOrca, (teamsOf(cfg)[w] as Obj).iUseOrca) : null); // then the old name
+  const topOrca = (cfg: unknown): unknown => pick(at(cfg, "teams", "useOrca"), at(cfg, "iUseOrca")); // then the old name
   let orcaOn = false;
-  if (at(lc, "iUseOrca") !== false) {
-    const top = pick(at(lc, "iUseOrca"), at(pc, "iUseOrca"));
+  if (topOrca(lc) !== false) {
+    const top = pick(topOrca(lc), topOrca(pc));
     orcaOn = top === true || Object.keys({ ...teamsOf(lc), ...teamsOf(pc) }).some((w) => pick(torca(lc, w), pick(torca(pc, w), top)) === true);
   }
   if (orcaOn) {
@@ -852,16 +937,9 @@ function main(): number {
     if (ok(v)) line("ok", "Orca reachable", trimNl(v.stdout));
     else line("missing", "Orca reachable", "start Orca, or set ORCA_CLI_COMMAND (default orca-ide)");
   } else {
-    line("ok", "Orca reachable", "skipped: iUseOrca is not true");
+    line("ok", "Orca reachable", "skipped: teams.useOrca is not true");
   }
   return missing;
-}
-
-// jq's `*` on two objects: objects merge deeply, anything else on the right replaces.
-function mergeObj(a: Obj, b: Obj): Obj {
-  const o: Obj = { ...a };
-  for (const [k, v] of Object.entries(b)) o[k] = k in o && isObj(o[k]) && isObj(v) ? mergeObj(o[k] as Obj, v) : v;
-  return o;
 }
 
 // closest(word, list): the known key within edit distance 3 (and under half the word's length), else "".

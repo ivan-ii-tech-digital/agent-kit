@@ -1,6 +1,6 @@
 # ux-design — UX strategy + flows + component specs (lead Designer)
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if present; they hold the product facts this file leaves out. A missing file means you work from the repository alone.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker, or a `CLAUDE.md` that does not import it). `stack.md` and `product.md` hold the product facts this file leaves out. A missing file means you work from the repository alone.
 
 Per-agent instructions for `/spec.specify`. The orchestrator composes your prompt from the skill's Agent Prompt Template; your role file and `<CHANGE_DIR>` come in that prompt. Peers are named by the file they own; the roster in `<CHANGE_DIR>/brief-specify.md` says which agent owns which file.
 

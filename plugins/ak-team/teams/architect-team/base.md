@@ -10,7 +10,7 @@
 
 ## Shared Agent Output Validation (core)
 
-Validate each file (headings + Summary via `grep -n '^#'`; max 1 retry) before cross-review; stop per `runtimes/claude.md`; with these specifics:
+Validate each file (headings + Summary via `grep -n '^#'`; fixes until valid) before cross-review; stop per `runtimes/claude.md`; with these specifics:
 
 1. **Format** — a Findings section in the `architect-findings.md` shape, plus a Summary section; a file with no findings lists the files reviewed and the patterns checked (architect-findings.md)
 2. **Substance** — findings cite specific file paths and line numbers, not generic observations. Mechanical first: `ak-check-citations --root <repo root> <file>...` (this plugin's `bin/`) checks every finding's cited path exists, its lines lie inside the file and its Evidence line is found there; each `FAIL` line goes to that agent in its one retry round; one still failing after it is named in the overview as an unverified citation
@@ -68,7 +68,7 @@ Runs only when the resolved roster has two or more architects. After all of them
    > Verify: <focused review question, e.g. 'Does the perf finding about cursor pagination affect your endpoint design?'>. Add a finding you newly found under your own `## Findings`, as the next `### Finding N: <title> (cross-review) {#finding-<seat>-N}` in the architect-findings.md shape; put only disagreements with a peer's finding in a `## Cross-Review Notes` section of your own file. Reply with a ONE-LINE notice: 'Cross-review complete. <gaps flagged | aligned>.'"
 
 3. Architects message each other directly to debate. Max 1 round of peer-to-peer resolution; unresolved → escalate to orchestrator.
-4. Collect the final messages from every architect, then run `ak-check-citations --root <repo root>` again on every file the cross-review changed. Each FAIL line goes to its architect for one fix round; a FAIL that remains is named in the overview as an unverified citation. Then `TaskStop` them all in parallel.
+4. Collect the final messages from every architect, then run `ak-check-citations --root <repo root>` again on every file the cross-review changed. Each FAIL line goes to its architect, fixed until it passes; a FAIL its architect cannot fix (no progress) is named in the overview as an unverified citation. Then `TaskStop` them all in parallel.
 
 ## Shared Cleanup Pattern
 

@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "godMode (local config): an .env edit passes",
+  "config": {},
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/apps/api/.env.production",
+      "old_string": "a",
+      "new_string": "b"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "localConfig": {
+    "godMode": true
+  }
+}

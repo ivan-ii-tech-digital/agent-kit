@@ -1,0 +1,25 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/post-edit-gate.ts",
+  "config": {
+    "qualityGates": {
+      "postEdit": [
+        {
+          "name": "syntax",
+          "filePattern": "*.sh",
+          "run": "exit 1",
+          "mode": "block"
+        }
+      ]
+    },
+    "godMode": true
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/x.sh"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "description": "godMode: a failing post-edit gate does not block"
+}

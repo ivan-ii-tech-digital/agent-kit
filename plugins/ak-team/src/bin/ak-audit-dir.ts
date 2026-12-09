@@ -1,9 +1,9 @@
 // /tech.audit's folders: creates this run's `docs/tech-audit/<DD_MM_YYYY>-<slug>/` under the root (`-2`, `-3`… when
-// today's folder of that slug exists) and finds the newest earlier `fix-queue.md` of the same slug, under
-// `docs/tech-audit/` or the old `docs/audit/`, ordered by the date in the name, then the suffix (none = 1).
+// today's folder of that slug exists) and finds the newest earlier `fix-queue.md` of the same slug under
+// `docs/tech-audit/`, ordered by the date in the name, then the suffix (none = 1).
 // slug: the topic words kebab-cased (ak-spec's ak-create-feature-branch rule), `topic-<cksum>` for a topic with no
 // a-z0-9, or `general-audit` when empty.
-// Prints {"dir": <abs>, "prev": <abs fix-queue.md> | null, "legacy": <prev is under docs/audit/>}. Exit 2: usage.
+// Prints {"dir": <abs>, "prev": <abs fix-queue.md> | null}. Exit 2: usage.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { onPath, pretty, run, shellPwd } from "../lib.ts";
@@ -78,28 +78,21 @@ fs.rmSync(`${dir}.claim`, { force: true });
 
 let prev = "";
 let best = "";
-for (const top of [`${root}/docs/tech-audit`, `${root}/docs/audit`]) {
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(top).sort();
-  } catch {
-    continue;
-  }
-  for (const name of names) {
-    const d = `${top}/${name}`;
-    const f = `${d}/fix-queue.md`;
-    if (d === dir || !fs.statSync(f, { throwIfNoEntry: false })?.isFile()) continue;
-    const m = /^([0-9]{2})_([0-9]{2})_([0-9]{4})-(.+)$/s.exec(name);
-    if (!m) continue;
-    const [, dd, mm, yyyy, rest] = m;
-    let k: number;
-    const r = /^(.+)-([0-9]+)$/s.exec(rest);
-    if (rest === slug) k = 1;
-    // A -N folder only exists next to its day's first folder, so `x-2024` is not run 2024 of slug `x`.
-    else if (r && r[1] === slug && fs.statSync(`${top}/${dd}_${mm}_${yyyy}-${slug}`, { throwIfNoEntry: false })?.isDirectory()) k = Number(r[2]);
-    else continue;
-    const key = `${yyyy}${mm}${dd}${String(k).padStart(6, "0")}`;
-    if (key > best) [best, prev] = [key, f];
-  }
+const top = path.dirname(base);
+for (const name of fs.readdirSync(top).sort()) {
+  const d = `${top}/${name}`;
+  const f = `${d}/fix-queue.md`;
+  if (d === dir || !fs.statSync(f, { throwIfNoEntry: false })?.isFile()) continue;
+  const m = /^([0-9]{2})_([0-9]{2})_([0-9]{4})-(.+)$/s.exec(name);
+  if (!m) continue;
+  const [, dd, mm, yyyy, rest] = m;
+  let k: number;
+  const r = /^(.+)-([0-9]+)$/s.exec(rest);
+  if (rest === slug) k = 1;
+  // A -N folder only exists next to its day's first folder, so `x-2024` is not run 2024 of slug `x`.
+  else if (r && r[1] === slug && fs.statSync(`${top}/${dd}_${mm}_${yyyy}-${slug}`, { throwIfNoEntry: false })?.isDirectory()) k = Number(r[2]);
+  else continue;
+  const key = `${yyyy}${mm}${dd}${String(k).padStart(6, "0")}`;
+  if (key > best) [best, prev] = [key, f];
 }
-say(1, pretty({ dir, prev: prev || null, legacy: prev.startsWith(`${root}/docs/audit/`) }));
+say(1, pretty({ dir, prev: prev || null }));

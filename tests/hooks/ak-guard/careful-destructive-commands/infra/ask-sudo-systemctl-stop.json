@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "sudo systemctl stop a b"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This stops a service on this host for everyone who uses it (`systemctl stop`), and nothing here starts it again: check the host and the service; `systemctl status` shows its state. Confirm the target and that the user wants it run now. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

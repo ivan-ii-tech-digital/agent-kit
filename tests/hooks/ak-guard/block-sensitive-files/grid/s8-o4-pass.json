@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "status x operation grid: state s8, operation o4",
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

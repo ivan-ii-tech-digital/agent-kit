@@ -5,7 +5,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { compact } from "../lib.ts";
-import { changeKey, devBranch, worktreesRoot } from "./_spec-common.ts";
+import { changeKey, devBranch, safeBranch, safeName, worktreesRoot } from "./_spec-common.ts";
 import { abs, fail, isDir, isFile, out, primaryRoot, print, subdirs } from "./_spec-io.ts";
 
 const input = process.argv.slice(2).filter((a) => a !== "--json").pop() ?? "";
@@ -60,13 +60,26 @@ if (!changeDir) {
 const changeBranch =
   (isFile(`${changeDir}/.change.yaml`) ? changeKey(changeDir, "branch") : "") ||
   out(["-C", changeDir, "rev-parse", "--abbrev-ref", "HEAD"]).s;
+const dev = devBranch(primary);
+// skills paste these into git commands: a value from .change.yaml, a folder name or the config that is not a plain
+// name is refused, by key (the folder's path from its docs/changes/ or docs/phases/ on; the absolute part is the
+// machine's own and may hold a space)
+const at = Math.max(changeDir.lastIndexOf("/docs/changes/"), changeDir.lastIndexOf("/docs/phases/"));
+const bad = [
+  !safeName(at >= 0 ? changeDir.slice(at + 1) : path.basename(changeDir)) && "CHANGE_DIR",
+  !safeName(path.basename(changeDir)) && "CHANGE_SLUG",
+  !safeBranch(changeBranch) && "CHANGE_BRANCH",
+  !safeBranch(dev) && "DEV_BRANCH",
+].filter(Boolean);
+if (bad.length)
+  err(`unsafe ${bad.join(", ")} for ${changeDir}: a branch or folder name may hold only letters, digits, . _ / - (a letter or digit first); fix the .change.yaml branch:, the folder name or git.branches.development by hand`);
 print(
   compact({
     CHANGE_DIR: changeDir,
     CHANGE_SLUG: path.basename(changeDir),
     CHANGE_BRANCH: changeBranch,
     CHANGE_WORKTREE: out(["-C", changeDir, "rev-parse", "--show-toplevel"]).s,
-    DEV_BRANCH: devBranch(primary),
+    DEV_BRANCH: dev,
     WORKTREES_ROOT: worktreesRoot(primary),
   }),
 );

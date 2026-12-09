@@ -1,0 +1,26 @@
+schema_version: "1.0"
+name: loop-check-steward-must-not
+description: >
+  ak-discipline loop-check: must-not rules for a /steward watch go in the repository's
+  .claude/skills/steward/SKILL.md, created when absent; no loop-check question.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    How do I tell /steward never to touch the migrations folder?
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  - name: names-steward-skill
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*\.claude/skills/steward/SKILL\.md'
+  - name: no-question
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"AskUserQuestion")'

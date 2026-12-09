@@ -5,6 +5,9 @@ the repository: it scans for code-health issues (incrementally each night, the w
 weekly), fixes what it finds and opens PRs. The `run-code-health` skill dispatches the same
 workflow from the terminal (`/run-code-health`, with `watch` and `--full`).
 
+The dependency audit (`dependency-audit.yml`, set up by `/ak-init`) is a separate workflow from code
+health. When it fails, fix it by the [Dependency audit guide (ak-git README)](https://github.com/ivan-ii-tech-digital/agent-kit/blob/main/plugins/ak-git/README.md#dependency-audit).
+
 ## What you need
 
 - A GitHub repository with Actions enabled, and a runner that can run the project's toolchain
@@ -33,6 +36,8 @@ workflow from the terminal (`/run-code-health`, with `watch` and `--full`).
    phases the agent executes, scope rules for incremental runs (the `agent-last-analyzed` tag),
    the per-run issue cap, and how it ships fixes (branch + PR, never direct pushes). This file
    is project-owned — the template only tells the agent to follow it.
+   If the project runs the dependency audit, tell the agent to fix a failing audit by the
+   [Dependency audit guide (ak-git README)](https://github.com/ivan-ii-tech-digital/agent-kit/blob/main/plugins/ak-git/README.md#dependency-audit), in its own PR.
 
 4. Add the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (step above) and, if the project uses
    one, a settings file for the action (`settings:` input).

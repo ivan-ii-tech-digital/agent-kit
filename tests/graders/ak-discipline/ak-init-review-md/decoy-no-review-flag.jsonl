@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_09", "name": "Bash", "input": {"command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply\" --bundles \"\"; echo \"exit=$?\""}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_09", "content": "skipped REVIEW.md (declined)\nexit=0"}]}}

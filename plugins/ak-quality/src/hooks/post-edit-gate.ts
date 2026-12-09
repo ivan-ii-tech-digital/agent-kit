@@ -1,10 +1,10 @@
 // ak-quality hook check post-edit-gate (hooks/main.mjs PostToolUse post-edit-gate)
 // event: PostToolUse matcher: Edit|Write decisions: block|pass fails: open
-// writes: none network: none switch: HOOK_POST_EDIT_GATE=off
-// Runs each qualityGates.postEdit entry whose filePattern matches the edited file (AK_FILE); mode block|advise|fix|note.
+// writes: none network: none switch: hooks.postEditChecks
+// Runs each qualityGates.postEdit entry whose filePattern matches the edited file (AK_EDITED_FILE, also AK_FILE); mode block|advise|fix|note.
 
 import * as path from "node:path";
-import { akConfig, at, configDir, fsPath, git, gitBash, globRe, hookSwitch, normpath, pretty, run, shellPwd, text, truthy, type Payload, type Result } from "../lib.ts";
+import { akConfig, at, configDir, git, bashBin, globRe, hookMode, normpath, pretty, run, shellPwd, text, truthy, type Payload, type Result } from "../lib.ts";
 
 // or(a, b): jq's `a // b` (b when a is null, false or absent).
 const or = (a: unknown, b: unknown): unknown => (truthy(a) ? a : b);
@@ -16,7 +16,7 @@ export const entries = (v: unknown): unknown[] =>
 
 // commonDir(dir): `git -C dir rev-parse --path-format=absolute --git-common-dir`, "" when it fails.
 export function commonDir(dir: string): string {
-  const r = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], fsPath(dir));
+  const r = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], dir);
   return r.status === 0 ? r.stdout.replace(/\n+$/, "") : "";
 }
 
@@ -30,16 +30,16 @@ function section(title: string, out: string): string {
 }
 
 export default function postEditGate(p: Payload): Result | undefined {
-  if (hookSwitch("HOOK_POST_EDIT_GATE") === "off") return;
-  let file = text(or(at(p, "tool_response", "filePath"), at(p, "tool_input", "file_path")));
   const cwd = text(p.cwd) || shellPwd();
+  if (hookMode("postEditChecks", cwd).mode === "off") return;
+  let file = text(or(at(p, "tool_response", "filePath"), at(p, "tool_input", "file_path")));
   if (!file) return;
   file = normpath(file);
   if (!file.startsWith("/")) file = `${cwd}/${file}`;
   // The edited file's own project decides (it may sit in another worktree than the session), but only
   // within the session's repository family: a cloned or foreign checkout's config is never executed.
-  const own = configDir(fsPath(cwd)) ?? "";
-  const cfgDir = configDir(fsPath(path.posix.dirname(file))) ?? own;
+  const own = configDir(cwd) ?? "";
+  const cfgDir = configDir(path.posix.dirname(file)) ?? own;
   if (!cfgDir) return;
   if (cfgDir !== own) {
     const common = commonDir(cfgDir);
@@ -63,9 +63,9 @@ export default function postEditGate(p: Payload): Result | undefined {
     if (!cmd) continue;
     const name = text(or(at(entry, "name"), "gate"));
     const mode = text(or(at(entry, "mode"), "advise"));
-    // Entries are quick per-file checks (slow ones belong in qualityGates.stop or .ci; ak-doctor warns).
+    // Entries are quick per-file checks (slow ones belong in qualityGates.endOfTurn or .ci; ak-doctor warns).
     // `exec 2>&1` first: stdout and stderr interleaved in one stream, as `$(bash -c "$run" 2>&1)`.
-    const r = run(gitBash(), ["-c", `exec 2>&1\n${cmd}`], { cwd: fsPath(cfgDir), env: { ...process.env, AK_FILE: file, PWD: cfgDir } });
+    const r = run(bashBin(), ["-c", `exec 2>&1\n${cmd}`], { cwd: cfgDir, env: { ...process.env, AK_EDITED_FILE: file, AK_FILE: file, PWD: cfgDir } });
     const out = r.stdout.replace(/\n+$/, "");
     if (mode === "fix") continue;
     if (mode === "note") {
@@ -76,7 +76,7 @@ export default function postEditGate(p: Payload): Result | undefined {
   }
 
   if (!reason && !ctx) return;
-  if (reason) reason += "\n\nFix the file (Recovery: HOOK_POST_EDIT_GATE=off to disable).";
+  if (reason) reason += '\n\nFix the file (ak-quality: post-edit checks; hooks.postEditChecks: "off" to disable).';
   const o: Record<string, unknown> = reason ? { decision: "block", reason } : {};
   if (ctx) o.hookSpecificOutput = { hookEventName: "PostToolUse", additionalContext: ctx };
   return { out: pretty(o), err };

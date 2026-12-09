@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "a dry run deletes nothing",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "kubectl delete ns x --dry-run=server"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

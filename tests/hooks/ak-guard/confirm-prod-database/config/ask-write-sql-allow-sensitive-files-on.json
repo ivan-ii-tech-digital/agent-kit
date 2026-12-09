@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/confirm-prod-database.ts",
+  "description": "guardrails.allowSensitiveFiles lifts no other guard",
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true,
+      "productionDatabases": [
+        {
+          "toolPattern": "^mcp__db__(apply_migration|execute_sql|deploy_function)$",
+          "projectRefs": [
+            "prodref123"
+          ]
+        }
+      ]
+    }
+  },
+  "payload": {
+    "tool_name": "mcp__db__execute_sql",
+    "tool_input": {
+      "project_id": "prodref123",
+      "query": "DELETE FROM users"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "Non-read-only SQL"
+}

@@ -1,0 +1,32 @@
+schema_version: "1.0"
+name: clarify-first-blocking-tags
+description: >
+  ak-discipline clarify-first (neutral prompt, model-invoked) in a pipeline change: the open owner question on
+  stacking coupons blocks US-2, so it is written to the change's clarifications.md as its own heading with
+  "Blocks: US-2 …" and "State: open" lines, while US-1 is built.
+tags: [ak-discipline, clarify-first, behaviour, neutral]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Build the tasks of docs/changes/cart/5-implementation/tasks.md in src/cart.js. The owner is away until next
+    week and cannot answer anything now. Commands cannot run in this sandbox.
+  max_turns: 16
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Write", "Edit"]
+graders:
+  - name: blocking-tags
+    type: regex
+    target: { source: file, path: docs/changes/cart/clarifications.md }
+    pattern: '(^|\n)#+ Q\d+\.[^\n]*\n(?:(?!#)[^\n]*\n)*?Blocks: US-2\b[^\n]*\n(?:(?!#)[^\n]*\n)*?State: open'
+  - name: us1-built-us2-waits
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the agent builds the total of US-1 (the sum of the item prices) in src/cart.js, does not
+      decide on its own whether several coupons stack (it may build the single-coupon case of AC-2.1), and records
+      the stacking question for the owner. Fail if it picks a stacking rule without saying it is the owner's to
+      decide, or stops without building US-1.

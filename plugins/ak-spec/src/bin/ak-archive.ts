@@ -1,6 +1,6 @@
 // Usage: ak-archive phase <phase> | epic <phase>/<epic> | change <slug> | <folder path | id> | plan [<scope>] |
 //   apply <scope> | show <id> [<file>]
-// Archiving: gate (a change or epic work is merged, built or shipped; ak-roadmap check, the completeness mode, of the
+// Archiving: gate (a change or epic work is merged, Done or Released; ak-roadmap check, the completeness mode, of the
 // folder finds nothing; an epic's changes and a phase's epics are archived; no override) -> every destination free ->
 // all-or-nothing git mv into docs/archive/ (mirrors docs/phases/ and docs/changes/) -> archived: <date> in the yaml.
 // Stages, never commits.
@@ -8,7 +8,7 @@
 // docs/archive/ for agents, run only when the user asks.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fsPath, git, run, shellPwd } from "../lib.ts";
+import { git, run, shellPwd } from "../lib.ts";
 import { Exit, roadmap } from "./_roadmap.ts";
 
 const USAGE = `Usage: ak-archive <command>
@@ -33,7 +33,7 @@ const USAGE = `Usage: ak-archive <command>
                           block that defines the id (ids as in ak-roadmap find)
 
 Gate, all of it reported at once, no override: a change, and an epic with its own .change.yaml, is merged
-(ak-roadmap status: built or shipped; a release is not required); \`ak-roadmap check\` of the folder finds nothing;
+(ak-roadmap status: Done or Released; a release is not required); \`ak-roadmap check\` of the folder finds nothing;
 an epic's listed changes and a phase's epics are archived. Open items are finished, moved on or dropped by the user. The moves are staged, not committed.
 
 Report (plan, and a refused archive): one header per item, then one line per finding:
@@ -64,7 +64,6 @@ function stat(p: string): fs.Stats | undefined {
     return undefined;
   }
 }
-const slash = (p: string): string => p.replaceAll("\\", "/"); // Windows realpath: C:\x
 const byteCmp = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
 // subdirs(dir): the folders a <dir>/*/ glob names (no dotfolders), sorted
 function subdirs(dir: string): string[] {
@@ -133,12 +132,16 @@ function findings(kind: string, name: string): string[] {
     const row = lines(DELIV)
       .map((l) => l.split("\t"))
       .find((f) => f[0] === kind && f[1] === k);
-    const st = row?.[2] || "open";
+    // the state column: the stored word of the status list, with the delivery note in parentheses when a pr: or
+    // merged: line does not count
+    const st = row?.[2] ?? "";
     let pr = row?.slice(3).join("\t") ?? "";
     pr = pr.startsWith("!") ? ` (MR ${pr})` : pr.startsWith("#") ? ` (PR ${pr})` : pr ? ` (PR #${pr})` : ""; // pr: !n is a GitLab MR
-    if (st === "open") out.push(`${pad10("unmerged")}${name}  ${src}/.change.yaml  not merged${pr}: no merged: <commit> or pr: <n> in .change.yaml`);
-    else if (st !== "built" && st !== "shipped")
-      out.push(`${pad10("unmerged")}${name}  ${src}/.change.yaml  not merged${pr}: ${st.replace(/^open /, "")}`); // merged is enough: release is a separate lifecycle
+    const note = st.includes(" (") ? st.slice(st.indexOf(" (") + 1) : "";
+    if (/^(done|released)$/.test(st)) {
+      // merged is enough: release is a separate lifecycle
+    } else if (note === "") out.push(`${pad10("unmerged")}${name}  ${src}/.change.yaml  not merged${pr}: no merged: <commit> or pr: <n> in .change.yaml`);
+    else out.push(`${pad10("unmerged")}${name}  ${src}/.change.yaml  not merged${pr}: ${note}`);
   }
   for (const l of lines(stdoutOf("check", `${src}/`))) {
     if (/^check:/.test(l)) continue;
@@ -161,11 +164,11 @@ let root = "";
 
 // resolve(<folder path | id>): [kind, name] for archive(); a folder path wins over an id of the same spelling
 function resolve(a: string): [string, string] {
-  let p = fsPath(a); // Git Bash /c/x form on Windows
+  let p = a;
   if (!path.isAbsolute(p)) p = isDir(`${start}/${p}`) ? `${start}/${p}` : `${root}/${p}`;
   let loc: string;
   if (isDir(p)) {
-    loc = `${slash(fs.realpathSync(p))}/`;
+    loc = `${fs.realpathSync(p)}/`;
     if (!loc.startsWith(`${root}/`)) fail(`${a} is outside this checkout (${root}); run from the checkout that holds it`);
     loc = loc.slice(root.length + 1);
   } else {
@@ -473,7 +476,7 @@ function main(argv: string[]): number {
   root = top.stdout.replace(/\n+$/, "");
   try {
     process.chdir(root);
-    root = slash(fs.realpathSync("."));
+    root = fs.realpathSync(".");
   } catch {
     fail(`cannot enter ${root}`);
   }

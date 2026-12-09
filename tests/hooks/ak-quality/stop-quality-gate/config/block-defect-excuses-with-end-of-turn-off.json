@@ -1,0 +1,22 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "description": "The excuse check is independent of hooks.endOfTurnChecks",
+  "setup": [
+    "git init -q -b main {{PROJ}}"
+  ],
+  "config": {
+    "hooks": {
+      "endOfTurnChecks": "off",
+      "defectExcuses": "on"
+    }
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}",
+    "last_assistant_message": "This is out of scope, leaving it."
+  },
+  "expect": "block",
+  "reasonContains": "Excuse backstop"
+}

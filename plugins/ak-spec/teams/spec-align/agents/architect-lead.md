@@ -1,6 +1,6 @@
 # architect-lead — feasibility review of the BA/UX spec (`/spec.align` Phase 0)
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if present; they hold the product facts this file leaves out. A missing file means you work from the repository alone.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker, or a `CLAUDE.md` that does not import it). `stack.md` and `product.md` hold the product facts this file leaves out. A missing file means you work from the repository alone.
 
 Read the role file your prompt names first. Your prompt supplies `<CHANGE_DIR>`.
 
@@ -36,6 +36,7 @@ Also produce:
 - **Recommended Implementation Order**: Based on technical dependencies (not BA priority)
 - **Prerequisites**: refactoring or changes that must land first, each as its own change request (`CR-n`, via `/spec.roadmap change`).
 - **Infrastructure Gaps**: Any missing capabilities (email provider, real-time, etc.)
+- **Stale tech findings** (when your prompt carries the citation re-check's lines): each finding they name, and each one citing a changed-since path, re-checked against the current code: confirmed, or `- **Stale**: <what changed>` added under its Location in its area file; both listed in your review. A `## Decisions` item of `00-overview.md` resting on a gone or stale finding goes to the orchestrator as a `clarify-first` question, never silently kept.
 - **Area-file reconciliation**: list every "decide at /spec.align" item from `3-technical/` with its decider, and every contradiction between area files (code facts, scheduled-job slots against the live schedule `stack.md` names); resolve each with a file:line.
 
 End the review with `## Positions`: one line per item you assessed, `<Feature or US-n>: <your position in at most 15 words>`, written before you see the other lead's review (the blind first round of your prompt).

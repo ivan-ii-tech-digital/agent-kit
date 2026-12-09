@@ -1,7 +1,7 @@
 // Shared helpers for the repo's own Node test and CI tooling (never shipped in a plugin).
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, tmpdir } from "node:os";
+import { cpus, devNull, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 /** The repo root: two folders above scripts/lib. */
@@ -67,17 +67,14 @@ export function realGitDir(): string {
 /** path with realGitDir() first (unchanged where it is ""): what a test runs git through. */
 export const gitPath = (path: string = process.env.PATH ?? ""): string => [realGitDir(), path].filter(Boolean).join(delimiter);
 
-let EMPTY = "";
-/** An empty file, made once per process: a global git config that holds nothing (Git for Windows cannot open os.devNull, \\.\nul). */
-const emptyConfig = () => EMPTY || (writeFileSync((EMPTY = join(tempDir("ak-gitcfg"), "empty")), ""), EMPTY);
 
 /** Hermetic git: no system or global config, a fixed identity; on macOS git without the xcrun shim (gitPath). */
 export function gitEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
     ...base,
-    ...(base.PATH !== undefined && realGitDir() ? { PATH: gitPath(base.PATH) } : {}), // other OSes: env untouched (Windows' Path)
+    ...(base.PATH !== undefined && realGitDir() ? { PATH: gitPath(base.PATH) } : {}), // other OSes: env untouched
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: emptyConfig(),
+    GIT_CONFIG_GLOBAL: devNull,
     GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid",
     GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid",
   };
@@ -148,7 +145,3 @@ export function tally(lines: string[]): { pass: number; fail: number } {
   };
 }
 
-/** tar arguments to unpack x.tar (relative: Git Bash tar reads "C:" in -f as a remote host) into target, run with cwd = the archive's folder. */
-export function tarArgs(target: string, platform: string = process.platform): string[] {
-  return ["-x", "-f", "x.tar", "-C", platform === "win32" ? target.replace(/\\/g, "/") : target];
-}

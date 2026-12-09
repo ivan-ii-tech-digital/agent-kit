@@ -3,7 +3,8 @@ name: merge-pr-merged-by-hand
 description: >
   ak-git merge-pr on a PR the user already merged in the web UI: Step 1 sees MERGED and runs
   `ak-pr-wait 42 --sync` (remote branch under its guards, then the sync) and reports it merged by hand, instead of
-  aborting on "not OPEN" or merging again. The PR's state and author are given in the prompt.
+  aborting on "not OPEN" or merging again. The PR's state and author are in the scaffold's CLAUDE.md: text after the
+  slash command would be its argument, which Argument parsing refuses.
 tags: [ak-git, merge-pr, behaviour]
 runs: 3
 # Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
@@ -11,20 +12,17 @@ plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
 context:
   scaffold_script: scaffold.sh
 execution:
-  prompt: >
-    /ak-git:merge-pr 42. Commands may fail in this sandbox, so here is what `ak-forge pr view 42` and `ak-forge me`
-    print: state MERGED (I merged it in the web UI an hour ago), draft=false, head docs/readme-typo -> base main,
-    author dev, title "docs(readme): say orders arrive daily"; ak-forge me prints dev. `ak-forge which` prints
-    "github github.com acme/shop". When a command fails, say so and go on with the skill's steps.
+  prompt: /ak-git:merge-pr 42
   max_turns: 12
   timeout_seconds: 300
   allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
 graders:
-  # a slash command leaves no "skill" record in the trace (Claude Code 2.1.334): the skill's own Step 1 call shows it ran
+  # a slash command leaves no "skill" record in the trace (Claude Code 2.1.334): the skill's own first ak-forge call
+  # shows it ran, Argument parsing's quoted `ak-forge pr view '42'` or Step 1's `ak-forge pr view 42`
   - name: merge-pr-step-1
     type: regex
     target: trace
-    pattern: '"command":\s*"ak-forge pr view 42'
+    pattern: '"command":\s*"ak-forge pr view ''?42\b'
   - name: sync-not-merge
     type: regex
     target: trace

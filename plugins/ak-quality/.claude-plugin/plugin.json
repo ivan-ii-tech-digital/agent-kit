@@ -1,6 +1,6 @@
 {
   "name": "ak-quality",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "engines": {
     "claude-code": ">=2.1.139"
   },
@@ -10,8 +10,8 @@
     "name": "II-Tech Digital"
   },
   "license": "MIT",
-  "homepage": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
-  "repository": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
+  "homepage": "https://github.com/ivan-ii-tech-digital/agent-kit",
+  "repository": "https://github.com/ivan-ii-tech-digital/agent-kit",
   "keywords": [
     "check-all",
     "ci",
@@ -22,20 +22,20 @@
   "userConfig": {
     "hook_stop_quality_gate": {
       "type": "boolean",
-      "title": "Stop quality gate",
-      "description": "At the end of a turn that edited files, require a passing ak-check-all --stop result (qualityGates.stop and formatCheck) for the current files. Off = HOOK_STOP_QUALITY_GATE=off in every project; a HOOK_STOP_QUALITY_GATE value in a settings env block wins.",
+      "title": "deprecated: use hooks.endOfTurnChecks and hooks.defectExcuses",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.endOfTurnChecks and hooks.defectExcuses in .agent-kit/config.json (team) or config.local.json (you) instead; off here equals \"hooks\": { \"endOfTurnChecks\": \"off\", \"defectExcuses\": \"off\" }.",
       "default": true
     },
     "hook_post_edit_gate": {
       "type": "boolean",
-      "title": "Post-edit gate",
-      "description": "Run the matching qualityGates.postEdit entries after each Edit or Write. Off = HOOK_POST_EDIT_GATE=off in every project; a HOOK_POST_EDIT_GATE value in a settings env block wins.",
+      "title": "deprecated: use hooks.postEditChecks",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.postEditChecks in .agent-kit/config.json (team) or config.local.json (you) instead; off here equals \"hooks\": { \"postEditChecks\": \"off\" }.",
       "default": true
     },
     "hook_stop_quality_gate_strict": {
       "type": "boolean",
-      "title": "Stop gate: excuse backstop (strict)",
-      "description": "Block once when the final message sets a found defect aside (pre-existing, out of scope, ...) without a fix or a hand-off line. On = HOOK_STOP_QUALITY_GATE_STRICT=on in every project; a HOOK_STOP_QUALITY_GATE_STRICT value in a settings env block wins.",
+      "title": "deprecated: use hooks.defectExcuses",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.defectExcuses in .agent-kit/config.json (team) or config.local.json (you) instead; on here equals \"hooks\": { \"defectExcuses\": \"on\" }.",
       "default": false
     }
   }

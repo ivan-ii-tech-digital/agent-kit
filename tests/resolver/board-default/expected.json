@@ -2,7 +2,7 @@
   "workflow": "board",
   "teamFile": "{{ROOT}}/plugins/ak-startup/teams/board/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": false,
+  "useOrca": false,
   "developers": null,
   "phases": [
     0

@@ -28,7 +28,7 @@ The script lands the working branch, then removes only clean, landed, unlocked, 
 
 ## Report
 
-Print the script output as is: `done:` lines, then `kept:` lines. Every `kept:` line is something the script refused to touch and why; do not act on those yourself, the user decides. `warning:` lines close the report; never drop them: `plugins changed: run /reload-plugins` is the user's to type (until then the session's hooks point at the old plugin files), and a squashed-promotion warning names its fix for the user to approve. Non-zero exit → quote the error and stop.
+Print the script output as is: `done:` lines, then `kept:` lines. Every `kept:` line is something the script refused to touch and why; do not act on those yourself, the user decides. `warning:` lines close the report; never drop them: `plugins changed: run /reload-plugins` is the user's to type (until then the session's hooks point at the old plugin files), and a squashed-promotion warning names its fix for the user to approve. A closing `settings:` line (the sandbox blocked a removal) is relayed as printed: the user adds that line or runs `/sync` in the primary checkout; never re-run `/sync` outside the sandbox and never ask to. Non-zero exit → quote the error and stop.
 
 ## What this skill deliberately does NOT do
 

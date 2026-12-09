@@ -1,0 +1,14 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "the truncate command empties a file: no SQL",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "truncate -s 0 app.log"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "noContext": true,
+  "sweep": true
+}

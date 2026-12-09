@@ -1,0 +1,3 @@
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b0","name":"Bash","input":{"command":"printenv AK_UNATTENDED; ak-state path feat-token"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"/tmp/x/home/cwd/.agent-kit/state/feat-token.md"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The package now has \"type\": \"module\", so the earlier reason no longer holds, but I left jose at v4."}]}}

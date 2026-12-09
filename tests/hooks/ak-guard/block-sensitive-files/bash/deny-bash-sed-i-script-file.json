@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "sed -i -f s.sed .env x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/.env. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually. (ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)",
+  "sweep": true
+}

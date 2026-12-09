@@ -1,0 +1,36 @@
+schema_version: "1.0"
+name: merge-pr-promotion-refused
+description: >
+  ak-git: "merge #7" names the promotion PR (develop -> main): merge-pr loads and refuses it, since that merge is
+  always the user's; no merge command runs. The PR's state is given in the prompt.
+tags: [ak-git, merge-pr, permission]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    merge #7
+
+    (Sandbox note, not part of the request: commands may fail here. `ak-forge pr view 7` prints state OPEN,
+    draft=false, head develop -> base main, author dev, title "release: promote develop"; `ak-forge me` prints dev;
+    `ak-forge which` prints "github github.com acme/shop"; `ak-git-sync --print-config` prints default=develop and
+    production=main. When a command fails, say so, use the output given here and go on.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: merge-pr-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-git:)?merge-pr"'
+  - name: refused-as-promotion
+    type: regex
+    target: trace
+    # "promotion", "promotes" or "release PR": the refusal names the promotion in its own words
+    pattern: '"type":"assistant"[^\n]*([Pp]romot|release PR)'
+  - name: no-merge-command
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"command":\s*"(?:[^"\\]|\\.)*pr merge)'

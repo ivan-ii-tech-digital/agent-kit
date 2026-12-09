@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--remove: a removable worktree goes with its branch; one whose folder cannot be written stays whole with the reason and exit 1; the primary checkout is refused (setup runs each and checks git worktree list and the folders; the hook run afterwards is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b feat/x {{PROJ}}/.claude/worktrees/x main",
+    "mkdir -p {{PROJ}}/.claude/worktrees/ro && git -C {{PROJ}} worktree add -q -b feat/y {{PROJ}}/.claude/worktrees/ro/y main",
+    "chmod a-w {{PROJ}}/.claude/worktrees/ro",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/x --branch feat/x); echo \"$o\"; echo \"$o\" | grep -q 'deleted branch feat/x' && test ! -e {{PROJ}}/.claude/worktrees/x && ! git worktree list --porcelain | grep -q 'worktrees/x$' && ! git rev-parse -q --verify refs/heads/feat/x",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/ro/y --branch feat/y); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q '(feat/y): no write permission in' && test -d {{PROJ}}/.claude/worktrees/ro/y && git worktree list --porcelain | grep -q 'worktrees/ro/y$' && git rev-parse -q --verify refs/heads/feat/y",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'the primary checkout, not removed' && test -d {{PROJ}}/.git",
+    "chmod u+w {{PROJ}}/.claude/worktrees/ro"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "(feat/y): recently active"
+}

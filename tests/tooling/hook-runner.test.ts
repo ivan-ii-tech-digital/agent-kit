@@ -122,7 +122,6 @@ test("usage errors exit 64", () => {
 
 // ---- Task 5: sealed env and process shims
 
-const WIN = process.platform === "win32";
 const SHIMS = join(ROOT, "scripts/lib/shims");
 /** True once pid is gone (polls: a killed process is reaped a moment later). */
 async function gone(pid: number): Promise<boolean> {
@@ -142,7 +141,7 @@ const DENY = `process.stdout.write(JSON.stringify({ hookSpecificOutput: { permis
 const node = (js: string) => [process.execPath, "-e", js];
 const shim = (name: string, ...args: string[]) => run(process.execPath, [join(SHIMS, `${name}.ts`), ...args]);
 
-test("timeout shim passes the exit code, and after SECS exits 124 and kills the command's process group (Windows: tree)", async () => {
+test("timeout shim passes the exit code, and after SECS exits 124 and kills the command's process group", async () => {
   const d = tempDir("ak-hr-to");
   assert.equal(shim("timeout", "5", ...node("process.exit(3)")).code, 3);
   const t = Date.now();
@@ -161,7 +160,7 @@ test("setsid shim passes the exit code", () => {
   assert.equal(shim("setsid", "ak-no-such-command").code, 127);
 });
 
-test("setsid shim runs the command as a new process group leader", { skip: WIN }, () => {
+test("setsid shim runs the command as a new process group leader", () => {
   const o = shim("setsid", "sh", "-c", 'echo "$$ $(ps -o pgid= -p $$)"');
   const [pid, pgid] = o.out.trim().split(/\s+/);
   assert.equal(pid, pgid, o.out + o.err);
@@ -176,7 +175,7 @@ test("an unparsable AK_HOOK_TIMEOUT means 60 seconds", () => {
   assert.equal(hookTimeout("99999999999"), 2147483); // Node timers overflow past 2^31-1 ms and fire at once
 });
 
-test("setup and hook PATH start with node gh, timeout and setsid stubs; the env is sealed as in bash", { skip: WIN }, () => {
+test("setup and hook PATH start with node gh, timeout and setsid stubs; the env is sealed as in bash", () => {
   const r = toyRoot();
   const checks = [
     'for t in gh timeout setsid; do head -n1 "$(command -v $t)" | grep -q node || { echo "$t is not the node stub"; exit 1; }; done',
@@ -191,7 +190,7 @@ test("setup and hook PATH start with node gh, timeout and setsid stubs; the env 
   assert.equal(o.code, 0, o.out + o.err);
 });
 
-test("macOS and Linux need no coreutils timeout or setsid on PATH", { skip: WIN }, () => {
+test("macOS and Linux need no coreutils timeout or setsid on PATH", () => {
   const r = toyRoot();
   put(r, "tests/hooks/toy/toy/shims.json", fx({ setup: ["setsid timeout 5 sh -c 'exit 0'"] }));
   const PATH = pathWithout(["timeout", "gtimeout", "setsid"], tempDir("ak-hr-path"));
@@ -224,7 +223,7 @@ test("a hook may leave in $TMPDIR only what its header's writes: names", () => {
   assert.match(line(o.out, "tests/hooks/toy/other/a.json"), /^FAIL \S+ — hook left \$\{TMPDIR\}\/agent-kit-other-1, /);
 });
 
-test("a hook that outlives AK_HOOK_TIMEOUT reports exit 124, and its children die", { skip: WIN }, async () => {
+test("a hook that outlives AK_HOOK_TIMEOUT reports exit 124, and its children die", async () => {
   const r = toyRoot();
   const d = tempDir("ak-hr-slow");
   bin(r, "ak-slow", `const c = require("child_process").spawn("sleep", ["30"], { stdio: "ignore" }); require("fs").writeFileSync(${JSON.stringify(d)} + "/pid", String(c.pid)); setTimeout(() => {}, 30000);`);
@@ -236,7 +235,7 @@ test("a hook that outlives AK_HOOK_TIMEOUT reports exit 124, and its children di
   assert.ok(await gone(Number(readFileSync(join(d, "pid"), "utf8"))), "the hook's child still runs");
 });
 
-test("a background process a setup line starts is dead after the case", { skip: WIN }, async () => {
+test("a background process a setup line starts is dead after the case", async () => {
   const r = toyRoot();
   const d = tempDir("ak-hr-bg");
   put(r, "tests/hooks/toy/toy/bg.json", fx({ setup: [`sleep 30 & echo $! > ${d}/pid`] }));
@@ -286,7 +285,7 @@ async function appears(f: string): Promise<void> {
 const sleeper = (pidFile: string) => `const c = require("child_process").spawn("sleep", ["30"], { stdio: "ignore" });
 require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setTimeout(() => {}, 30000);`;
 
-test("SIGTERM to the group holding a timeout shim reaches its command: no sleep survives", { skip: WIN }, async () => {
+test("SIGTERM to the group holding a timeout shim reaches its command: no sleep survives", async () => {
   const d = tempDir("ak-hr-term");
   const pidf = join(d, "pid");
   const sh = spawn("bash", ["-c", `${JSON.stringify(process.execPath)} ${JSON.stringify(join(SHIMS, "timeout.ts"))} 20 ${JSON.stringify(process.execPath)} -e '${sleeper(pidf).replaceAll("'", "'\\''")}' & wait`], { detached: true, stdio: "ignore" });
@@ -299,16 +298,13 @@ test("a timeout shim with an overflowing SECS still runs the command to its end"
   assert.equal(shim("timeout", "9999999999", ...node("setTimeout(() => process.exit(5), 200)")).code, 5);
 });
 
-test("case-end group kill: POSIX stops the group, Windows (pids reused fast) kills nothing", { skip: WIN }, async () => {
+test("case-end group kill stops the group", async () => {
   const p = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
-  stopGroups([p.pid!], true);
-  await new Promise((r) => setTimeout(r, 200));
-  assert.doesNotThrow(() => process.kill(p.pid!, 0), "the Windows branch killed a pid");
-  stopGroups([p.pid!], false);
+  stopGroups([p.pid!]);
   assert.ok(await gone(p.pid!));
 });
 
-test("an interrupted run stops the hooks and setups still running", { skip: WIN }, async () => {
+test("an interrupted run stops the hooks and setups still running", async () => {
   const r = toyRoot();
   const d = tempDir("ak-hr-int");
   const pidf = join(d, "pid");
@@ -387,6 +383,17 @@ test("coverage: config-driven hook has no absent-config pass case", () => {
     writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p, "utf8")), config: {} }));
   }
   assert.deepEqual(lines(runner("--root", r).out, /^FAIL coverage /), ["FAIL coverage toy/toy-x — config-driven hook has no absent-config pass case"]);
+});
+
+test("coverage: a hook that reads config only through loadConfig or hookMode is config-driven too", () => {
+  for (const read of ["const L = loadConfig(dir);", 'const m = hookMode("toy", dir);']) {
+    const r = coverRoot(`// toy-x\n${read} // HOOK_TOY_X\n`);
+    for (const f of ["pass", "off"]) {
+      const p = join(r, `tests/hooks/toy/toy-x/${f}.json`);
+      writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p, "utf8")), config: {} }));
+    }
+    assert.ok(lines(runner("--root", r).out, /^FAIL coverage /).includes("FAIL coverage toy/toy-x — config-driven hook has no absent-config pass case"), read);
+  }
 });
 
 test("coverage: no pass case with HOOK_X=off (_STRICT switches need none)", () => {

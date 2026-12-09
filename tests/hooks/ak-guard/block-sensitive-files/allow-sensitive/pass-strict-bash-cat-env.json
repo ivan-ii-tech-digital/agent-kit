@@ -1,0 +1,26 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "the switch lifts the strict read deny for the project's own secret files",
+  "setup": [
+    "touch .env",
+    "mkdir -p ~/.ssh ~/.aws",
+    "touch ~/.ssh/id_rsa ~/.aws/credentials"
+  ],
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    },
+    "hooks": {
+      "sensitiveFiles": "strict"
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

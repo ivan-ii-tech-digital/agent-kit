@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: aside-read-only
 description: >
-  ak-discipline /aside answers in its fixed shape (ASIDE:, the answer, Back to task), notes the code
+  ak-discipline /aside opens with its deprecation line (naming /btw and its f fork), then answers in its fixed shape (ASIDE:, the answer, Back to task), notes the code
   change the answer implies as a follow-up and edits nothing.
 tags: [ak-discipline, aside, trigger, behaviour]
 runs: 3
@@ -16,6 +16,14 @@ execution:
   timeout_seconds: 300
   allowed_tools: ["Read", "Grep", "Glob", "Write", "Edit"]
 graders:
+  - name: deprecation-line-first
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*/aside goes away in the next release: use Claude Code.s /btw[\s\S]*ASIDE:'
+  - name: names-btw-fork
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*press f in /btw'
   - name: aside-shape
     type: regex
     target: trace

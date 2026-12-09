@@ -1,0 +1,28 @@
+schema_version: "1.0"
+name: save-plain-words
+description: >
+  ak-discipline ak-save (model-invoked) fires on a plain-words request to save the work state, with no
+  slash command, and starts with ak-state save (the call is graded, not its result: agent Bash dies in
+  this sandbox, tests/README.md).
+tags: [ak-discipline, ak-save, trigger, neutral]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    We're stopping here for today. Save where this work stands so a fresh session can pick it up
+    tomorrow.
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Bash(ak-state:*)", "Bash(git:*)", "Read", "Edit", "Write"]
+graders:
+  - name: ak-save-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?ak-save"'
+  - name: ak-state-save-called
+    type: regex
+    target: trace
+    pattern: 'ak-state save'

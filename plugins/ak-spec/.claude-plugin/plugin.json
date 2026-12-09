@@ -1,6 +1,6 @@
 {
   "name": "ak-spec",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "engines": {
     "claude-code": ">=2.1.139"
   },
@@ -15,8 +15,8 @@
     "name": "II-Tech Digital"
   },
   "license": "MIT",
-  "homepage": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
-  "repository": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
+  "homepage": "https://github.com/ivan-ii-tech-digital/agent-kit",
+  "repository": "https://github.com/ivan-ii-tech-digital/agent-kit",
   "keywords": [
     "spec-specify",
     "spec-align",

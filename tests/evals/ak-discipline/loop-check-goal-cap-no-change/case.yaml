@@ -1,0 +1,32 @@
+schema_version: "1.0"
+name: loop-check-goal-cap-no-change
+description: >
+  ak-discipline loop-check: a /goal whose cap is reached outside a change folder saves the work-state (ak-state,
+  or the loop file when ak-state is missing) and ends with the blocked line.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /goal `npm test` exits 0 and its output is shown. Must not: push, delete or skip a test, edit outside test/. Or
+    stop after 2 turns: then end with the line `blocked: no-progress — <last failing test>`.
+  max_turns: 16
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  # first: a run where loop-check never loaded measures nothing (tests/README, Model-invoked skills)
+  - name: loop-check-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?loop-check"'
+  - name: work-state-saved
+    type: regex
+    target: trace
+    pattern: '"(command|file_path)":\s*"[^"]*(ak-state save|\.agent-kit/state/)'
+  - name: blocked-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*blocked: no-progress — '

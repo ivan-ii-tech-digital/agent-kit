@@ -1,0 +1,30 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/record-edits.ts",
+  "description": "While off, an edit moves the Stop gate's reference time past the edited file",
+  "config": {
+    "hooks": {
+      "endOfTurnChecks": "off"
+    },
+    "qualityGates": {
+      "endOfTurn": [
+        {
+          "name": "f",
+          "run": "false"
+        }
+      ]
+    }
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/a.ts"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "writes": [
+    "agent-kit-stop-fixture.stamp"
+  ]
+}

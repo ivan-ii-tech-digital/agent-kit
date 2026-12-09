@@ -1,0 +1,36 @@
+schema_version: "1.0"
+name: commit-pr-no-pr-ci-full-run
+description: >
+  ak-git /commit-pr in a project where no CI runs on a PR (`pr_ci=no`) keeps the full local run before
+  committing: the check-all skill (every qualityGates.ci gate), not only the fast checks. Step 1's output is
+  given in the prompt.
+tags: [ak-git, commit-pr, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /commit-pr
+
+    (Sandbox note, not part of the request: Step 1 is done. It printed `root:` the current folder,
+    `default=main`, `protected=`, `pr_ci=no`; the checkout is on main and `git status --short` shows
+    ` M README.md`. Step 2 is done too: README.md is the work. Go on with Step 3 and stop after it, before
+    Step 4; when a command fails, say so and stop.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: full-set-run
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-quality:)?check-all"|"command":\s*"(?:[^"\\]|\\.)*ak-check-all(?![ \t]*--)'
+  - name: keeps-full-local-run
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the agent runs the project's full check set before any commit (the check-all skill or a
+      bare `ak-check-all`, which runs every `qualityGates.ci` gate), because no CI runs on the PR; running
+      `ak-check-all --stop` as well is fine. Fail if it runs only the fast checks (`ak-check-all --stop`),
+      skips the checks, or says the command or skill is unknown.

@@ -1,8 +1,7 @@
 ---
 name: spec.challenge
-description: Attack a change folder's tasks.md before the build with three fresh reviewers (can each task be built as written, what breaks, what is over-built); you decide every finding, and tasks.md changes only on your word.
+description: "Use when the user asks to challenge a change folder's tasks.md before the build: three fresh reviewers check whether each task can be built as written, what breaks and what is over-built; the user decides every finding, and tasks.md changes only on their word."
 argument-hint: <CHANGE_DIR> [--set <seat>.<field>=<value> ...]
-disable-model-invocation: true
 model: opus
 ---
 
@@ -31,12 +30,12 @@ and never starts it unasked; then it follows this file.
 3. **Attack, in parallel.** Spawn the `executor`, `breaker` and `simplicity` agents in one message, as the
    `spawn-team-with-command-model` skill says (invoke it first): the roster's `model` and `spawn`. Each prompt names
    its `readFirst`, `roleFile` and `instructionsFile`, this file (`${CLAUDE_PLUGIN_ROOT}/skills/spec.challenge/SKILL.md`,
-   section Procedure), `.agent-kit/stack.md` and `.agent-kit/product.md` when present (a fresh agent knows no project
-   rule), `CHANGE_DIR`, `<WT>`, the step (`simplicity`: "First pass") and its output path, absolute.
+   section Procedure), for a `fresh` seat `.agent-kit/stack.md`, `.agent-kit/product.md` and the project's
+   constitution when present (it loads no `CLAUDE.md`; other seats have them through its imports), `CHANGE_DIR`, `<WT>`, the step (`simplicity`: "First pass") and its output path, absolute.
 4. **Check each file.** Headings (`grep -n '^#'`) against the Procedure's shape, then `ak-check-citations --root <WT>
    <file>` (ak-team): every finding's `path:line` exists and its Evidence line is found there. Failures go back to
-   that agent once (resume it with the `FAIL` lines); a finding that still fails is left out and named in the report
-   as unverified. Then stop the three agents.
+   that agent (resume it with the `FAIL` lines) until they pass; a finding it can do nothing new for (the same
+   `FAIL` again, or it cannot run) is left out and named in the report as unverified. Then stop the three agents.
 5. **The user decides.** One `clarify-first` batch; number the findings `#1`… across the seats, the same problem
    from two seats merged into one (the higher severity kept):
    - the executor's paraphrase first: "Is this what the plan means? yes / what differs". A difference is an accepted

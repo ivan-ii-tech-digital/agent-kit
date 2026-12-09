@@ -18,6 +18,6 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "deny",
-  "reasonContains": "(ak-guard: block-commit-on-main; no off switch)",
+  "reasonContains": "(ak-guard: block-commit-on-main; only godMode turns it off)",
   "sweep": true
 }

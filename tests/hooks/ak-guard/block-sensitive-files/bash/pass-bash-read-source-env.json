@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "Bash reads of a secret file are strict-only",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "source .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

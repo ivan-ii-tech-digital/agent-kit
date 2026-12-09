@@ -19,7 +19,7 @@ looks like.
 
 Fix your own low and medium findings in `<CHANGE_WORKTREE>`, quick checks after each, then one commit
 `refactor: simplify pass` (no attribution; no findings, no commit). Then run the change's checks
-(`AK_VERBOSE=1 ak-check-all --changed --base <baseline>`, `baseline:` from `<CHANGE_DIR>/.change.yaml`, when
+(`AK_CHECK_OUTPUT=full ak-check-all --changed --base <baseline>`, `baseline:` from `<CHANGE_DIR>/.change.yaml`, when
 ak-quality is on; else the quick checks `stack.md` "Verification" names, on the diff's files; never the full check
 set), their whole output in `<log folder>/checks-<first 12 of HEAD sha>.log` (the folder from your prompt; read
 only the summaries): a fix that turns a check red is reverted and listed as raised, not fixed.

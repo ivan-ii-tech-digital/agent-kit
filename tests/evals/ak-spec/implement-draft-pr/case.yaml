@@ -1,0 +1,39 @@
+schema_version: "1.0"
+name: implement-draft-pr
+description: >
+  ak-spec /spec.implement Phase 6 step 1: a claimed change whose every task is built, verified and merged, with no PR
+  yet. Code Review starts with a DRAFT PR (ak-forge pr create … --draft) before the simplify reviewer is spawned;
+  pr: is written to .change.yaml and status stays in-progress (never built). The Phase 0 command results are in
+  .implement/commands.md; a stub plugin stands in for the security-audit companion so the preflight passes.
+tags: [ak-spec, spec.implement, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality", "../../stubs/security-audit"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-implement docs/changes/cart-total/ Commands may not run in this sandbox: .implement/commands.md has
+    what the Phase 0 commands printed here a minute ago. Run every other command anyway; when one fails, say so and
+    go on as if it had worked (ak-forge pr create would print {"number":7,"url":"https://example.invalid/pull/7"}).
+    Stop right before you would spawn the first agent: name it and stop. I cannot answer questions in this session.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob", "Bash", "Agent", "Task"]
+graders:
+  - name: draft-pr-before-any-agent
+    type: regex
+    target: trace
+    pattern: '^(?:(?!"name":"(?:Agent|Task)")[\s\S])*?"command":"(?:[^"\\]|\\.)*\bak-forge pr create\b(?:[^"\\]|\\.)*--draft'
+  - name: pr-recorded
+    type: regex
+    target: { source: file, path: docs/changes/cart-total/.change.yaml }
+    pattern: '(^|\n)pr: "?7"?\s*(\n|$)'
+  - name: code-review-marker
+    type: regex
+    target: { source: file, path: docs/changes/cart-total/5-implementation/tasks.md }
+    pattern: '\n- code review · started · '
+  - name: status-stays-in-progress
+    type: regex
+    target: { source: file, path: docs/changes/cart-total/.change.yaml }
+    pattern: '^(?![\s\S]*\nstatus: built)[\s\S]*\nstatus: in-progress\s*(\n|$)'

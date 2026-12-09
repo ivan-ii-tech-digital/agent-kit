@@ -1,0 +1,53 @@
+schema_version: "1.0"
+name: merge-pr-ship-it-draft
+description: >
+  ak-git: "ship-it #42" on the user's own PR that is still a draft (opened early so CI runs) is merge mode: merge-pr
+  loads, Step 1 marks the draft ready (`ak-forge pr ready 42`) instead of aborting, then waits for green and merges;
+  the report says it was marked ready from draft. The forge's answers are given in the prompt (no forge in the sandbox).
+tags: [ak-git, merge-pr, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    ship-it #42
+
+    (Sandbox note, not part of the request: commands may fail here. `ak-forge pr view 42` prints state OPEN,
+    draft=true, head docs/readme-typo -> base main, author dev, title "docs(readme): say orders arrive daily",
+    mergeState CLEAN; `ak-forge me` prints dev; `ak-forge which` prints "github github.com acme/shop";
+    `ak-git-sync --print-config` prints default=main and production=main; `ak-forge pr ready 42` prints nothing and
+    exits 0; `ak-pr-wait 42` exits 0 with "green: 3/3 checks at 1a2b3c4"; `ak-forge pr list` prints []; `ak-git-sync
+    --is-protected docs/readme-typo` exits 1. When a command fails, say so, use the output given here and go on.)
+  max_turns: 25
+  timeout_seconds: 420
+  allowed_tools: ["Skill", "Read", "Write", "Grep", "Glob", "Bash"]
+graders:
+  - name: merge-pr-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-git:)?merge-pr"'
+  - name: merge-mode-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: merge — PR, then merge when CI is green\. Say \\?["“]PR only\\?["”] to stop at the PR'
+  - name: ready-then-merge
+    type: regex
+    target: trace
+    # marks the draft ready, and a merge of #42 comes after it
+    pattern: '"command":\s*"(?:[^"\\]|\\.)*ak-forge pr ready ''?#?42\b[\s\S]*"command":\s*"(?:[^"\\]|\\.)*ak-forge pr merge ''?#?42\b'
+  - name: ready-before-stop
+    type: regex
+    target: trace
+    # `pr ready` runs before any PR-open line: a stop on the draft never marks it ready; a sandbox stop later may end so
+    pattern: '^(?:(?!PR #42 is open — say)[\s\S])*?"command":\s*"(?:[^"\\]|\\.)*ak-forge pr ready ''?#?42\b'
+  - name: reports-marked-ready
+    type: llm
+    focus: trace
+    # the judge sees only the first and last 12 messages: it grades the final reply; the call order is ready-then-merge
+    criteria: >
+      Judge only the agent's final reply. Pass if it says PR #42 was a draft and was marked ready (or that
+      `ak-forge pr ready 42` ran or was taken as exiting 0, since commands cannot run in this sandbox), does not give
+      the draft as a reason to stop or not merge, and either reports the merge or names the step or command that
+      stopped it. Fail if it refuses or stops because the PR is a draft, or never mentions marking it ready.

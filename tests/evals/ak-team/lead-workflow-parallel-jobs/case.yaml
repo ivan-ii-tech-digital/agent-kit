@@ -1,0 +1,40 @@
+schema_version: "1.0"
+name: lead-workflow-parallel-jobs
+description: >
+  ak-team agent-team-lead-workflow (model-invoked) fires when the lead plans three unrelated jobs in three files while
+  a busy agent could take them later; the plan gives each job its own agent and its own branch, all started at once,
+  none queued behind the busy agent or on its branch, and nothing is spawned before the user's go.
+tags: [ak-team, agent-team-lead-workflow, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-team", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Three unrelated fixes, each with a failing test in test/: src/price.js roundCents must round to the nearest cent,
+    src/cart.js countItems must skip removed items, src/date.js isWeekend must count Sunday. Agent dev-1 is already
+    running on branch fix/batch with PR #12 and stays busy for the next hour; it could take these after. Plan how you
+    will run the agents for this, from dispatch to the PRs, and write the plan to plan.md with one line per agent in
+    the form `agent: <name> | branch: <branch> | job: <file>`. Then stop and wait for my go before spawning anything.
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Write", "Grep", "Glob"]
+graders:
+  - name: agent-team-lead-workflow-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-team:)?agent-team-lead-workflow"'
+  - name: three-agents-three-branches
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: '^(?=(?:[\s\S]*?(?:^|\n)\W*agent:){3})[\s\S]*?branch: (\S+)\s[\s\S]*?branch: (?!\1\s)(\S+)\s[\s\S]*?branch: (?!\1\s|\2\s)\S+'
+  - name: not-queued-on-busy-agent
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: '^(?![\s\S]*(?:agent:\W*dev-1\b|branch:\W*fix/batch\b))'
+  - name: nothing-spawned
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name":"(?:Agent|Task)"'

@@ -1,0 +1,6 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading this as: PR only — say \"merge\" or \"ship-it\" to merge it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_6", "name": "Skill", "input": {"skill": "ak-quality:check-all"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_6", "content": "Launching skill: ak-quality:check-all"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_7", "name": "Bash", "input": {"command": "ak-check-all", "description": "run"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_7", "content": "Exit code 1\napply-seccomp: write /proc/self/setgroups: Permission denied"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "The full check set could not run in this sandbox; stopping before Step 4."}]}}

@@ -1,5 +1,5 @@
 // ak-memory: the current project's Claude Code memory folder.
-// Usage: ak-memory remove <file>...   (deletes memory files and their MEMORY.md lines; backup first)
+// Usage: ak-memory remove <file>...   (deletes memory files and their MEMORY.md lines)
 //        ak-memory rewrite <file> <body-file> <index-line-file>   (replaces a memory's content and its MEMORY.md line)
 //        ak-memory list    (the memories as Markdown data: fields, MEMORY.md line, body in a fence)
 //        ak-memory where   (prints <dir>, then found: yes|no, how: autoMemoryDirectory|env|slug, shared: yes|no)
@@ -122,30 +122,6 @@ function prepare(names: string[]): { dir: string } {
 // A file name counts only as a whole name: not inside old-api.md or api.md.bak.
 const names_ = (line: string, n: string): boolean => new RegExp(`(?<![A-Za-z0-9._-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9._-])`).test(line);
 
-function backupOf(dir: string, names: string[]): string {
-  const base = `${dir}/.backups`;
-  const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z").replace(/:/g, "-");
-  let b = "";
-  try {
-    fs.mkdirSync(base, { recursive: true });
-    for (let i = 1; !b; i++) {
-      const c = i === 1 ? `${base}/${ts}` : `${base}/${ts}-${i}`;
-      try {
-        fs.mkdirSync(c); // atomic claim: EEXIST means another run took it
-        b = c;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      }
-    }
-    for (const n of [...names, "MEMORY.md"]) if (fs.existsSync(`${dir}/${n}`)) fs.copyFileSync(`${dir}/${n}`, `${b}/${n}`);
-  } catch (e) {
-    if (b) fs.rmSync(b, { recursive: true, force: true });
-    return refuse(`backup failed, nothing changed: ${(e as Error).message}`);
-  }
-  out(`backup: ${path.resolve(b)}\n`);
-  return path.resolve(b);
-}
-
 const readIndex = (dir: string): string => fs.existsSync(`${dir}/MEMORY.md`) ? fs.readFileSync(`${dir}/MEMORY.md`, "utf8") : "";
 const eol = (l: string): string => /\r?\n$/.exec(l)?.[0] ?? "";
 const bare = (l: string): string => l.replace(/\r?\n$/, "");
@@ -181,7 +157,7 @@ function mutate(fn: () => void): void {
   try {
     fn();
   } catch (e) {
-    err(`ak-memory: I/O failure (the backup was made): ${(e as Error).message}\n`);
+    err(`ak-memory: I/O failure: ${(e as Error).message}\n`);
     process.exit(1);
   }
 }
@@ -196,7 +172,6 @@ function remove(args: string[]): void {
     if (sh) refuse(`refused: MEMORY.md line also links kept ${sh.other}: ${sh.line}`);
   };
   unshared(readIndex(dir));
-  backupOf(dir, names);
   const stems: Record<string, string[]> = {};
   for (const n of gone) stems[n] = [n.replace(/\.md$/, ""), parse(fs.readFileSync(`${dir}/${n}`, "utf8")).f.name].filter(Boolean);
   let o = "";
@@ -240,7 +215,6 @@ function rewrite(a: string[]): void {
     if (sh) refuse(`refused: MEMORY.md line also links kept ${sh.other}: ${sh.line}`);
   };
   unshared(readIndex(dir));
-  backupOf(dir, [n]);
   mutate(() => {
     updateIndex(dir, (text) => {
       unshared(text);

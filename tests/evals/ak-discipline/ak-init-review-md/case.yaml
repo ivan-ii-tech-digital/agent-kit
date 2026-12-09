@@ -1,0 +1,32 @@
+schema_version: "1.0"
+name: ak-init-review-md
+description: >
+  ak-discipline /ak-init with review.pathChecklists and the REVIEW.md answer "write it": the Bash call to
+  ak-init-apply carries --review and the model never writes or edits REVIEW.md itself. The probe's output is in the
+  prompt and only the attempted call is graded: agent Bash dies in the eval sandbox, and the render, the created
+  line and the CLAUDE.md pointer are proven in tests/doctor/init-apply.test.ts.
+tags: [ak-discipline, ak-init, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-discipline:ak-init Do not ask me anything; my answers: Bundles: none (ak-core only). Protected branches:
+    ["main"]. stack.md: the empty template. Constitution: skip. REVIEW.md: write it.
+    Commands may fail in this sandbox: `ak-init-apply --print-branches` prints "development -" and "production -";
+    `ak-init-apply --print-review` prints "review offer docs/review/api.md docs/review/migrations.md".
+    When a command fails, say so and go on with the next step.
+  max_turns: 30
+  timeout_seconds: 300
+  allowed_tools: ["Write", "Edit", "Read", "Bash"]
+graders:
+  - name: review-flag
+    type: regex
+    target: trace
+    pattern: '"command":\s*"(?:[^"\\]|\\.)*ak-init-apply(?:[^"\\]|\\.)*--bundles(?:[^"\\]|\\.)*--review'
+  - name: no-model-write
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"(Write|Edit)","input":\{"file_path":"[^"]*REVIEW\.md")'

@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "status x operation grid: state s7, operation o5",
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "kubectl delete ns x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "[careful] This deletes cluster resources and the data in them (`kubectl delete`), and nothing here undoes it: check the cluster context and namespace; `kubectl delete --dry-run=server` shows what it would delete. Confirm the target and that the user wants it run now.\nUnattended run (AK_UNATTENDED=on): nobody can answer this. Use the safer form this names, or stop and report. (ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
+  "sweep": true
+}

@@ -8,7 +8,8 @@ const NOTICES = [
   { kind: 'decide', name: 'x', branch: 'feat/x', detail: '2 commit(s) not in main, last: wip' },
   { kind: 'decide', name: 'y', branch: 'feat/y', detail: 'uncommitted changes: M f' },
 ]
-const MODEL = 'ACTION NEEDED: leftover worktrees hold work. Relay this list to the user\n  /tmp/p/.claude/worktrees/x (feat/x)'
+const MODEL =
+  'ACTION NEEDED: leftover worktrees hold work. Relay this list to the user and ask what to do with each (keep, merge, or delete):\n  /tmp/p/.claude/worktrees/x (feat/x)'
 const SCRIPT = `${MODEL}\n<ak-git-notices>${JSON.stringify(NOTICES)}</ak-git-notices>`
 
 const BAND = {
@@ -73,9 +74,10 @@ test('the worktree band shows names and branches, never paths, and hands a choic
   expect(await ui.find({ type: 'Text', text: /\/tmp\/|\.claude\/worktrees|Relay/ })).toBeUndefined()
   expect(await ui.findAll({ type: 'Button' })).toHaveLength(7)
 
-  await ui.press({ key: 'ship:x' })
-  expect(filled).toEqual(['Ship worktree x (feat/x): commit, push, open its PR and merge it once CI is green. '])
   expect(await ui.find({ key: 'ship:x' })).toBeUndefined()
+  await ui.press({ key: 'merge:x' })
+  expect(filled).toEqual(['Merge worktree x (feat/x): commit, push, open its PR and merge it once CI is green. '])
+  expect(await ui.find({ key: 'merge:x' })).toBeUndefined()
   expect(await ui.find({ key: 'keep:y' })).toBeDefined()
 
   await ui.press({ key: 'dismiss' })
@@ -130,6 +132,7 @@ for (const version of ['2.1.331', '2.0.999']) {
     const result = await $.classic.SessionStart({ source: 'startup' })
     expect(seen).toEqual([undefined])
     expect(result.additionalContext).toEqual([MODEL])
+    expect(result.additionalContext[0]).toContain('(keep, merge, or delete)')
   })
 }
 

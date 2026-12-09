@@ -1,0 +1,492 @@
+# agent-kit template — /ak-init copies it with the development branch filled in.
+# By hand: copy into .github/workflows/, set the development branch on the two
+# lines marked for it, and delete the ecosystems you do not use. Fails on
+# dependency advisories. Fix guide: the "Dependency audit" section of the
+# ak-git README.
+name: Dependency Audit
+
+on:
+  pull_request:
+  push:
+    branches: ["develop"] # FILL-IN: the development branch
+  schedule:
+    - cron: '17 6 * * *' # daily at 06:17 UTC: advisories appear without a code change
+
+# A newer push to a pull request replaces its running audit; branch and daily runs finish.
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # bash -eo pipefail: a failed export never feeds an empty list into pip-audit
+
+env:
+  AUDIT_BRANCH: "develop" # FILL-IN: the development branch
+  AUDIT_GUIDE: https://github.com/ivan-ii-tech-digital/agent-kit/blob/main/plugins/ak-git/README.md#dependency-audit
+
+jobs:
+  audit:
+    name: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # backstop: every audit stops itself after 4 minutes and prints why
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # GitHub runs schedules from the default branch; audit the development branch instead
+          ref: ${{ github.event_name == 'schedule' && env.AUDIT_BRANCH || '' }}
+          persist-credentials: false
+
+      # Picks the JavaScript audits (packageManager in package.json names one; without it every root
+      # lockfile is audited) and writes the helper every audit step reads: the fix text it prints is built
+      # from this file's text and the result only, never from the tool's output.
+      - name: Choose the audits
+        id: eco
+        run: |
+          pm=""
+          if [ -f package.json ]; then pm=$(jq -r '.packageManager // "" | strings' package.json 2>/dev/null) || pm=""; fi
+          name=${pm%%@*} major=${pm#*@}; major=${major%%.*}
+          npm=false pnpm="" yarn="" n=0
+          { [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; } && npm=true
+          [ -f pnpm-lock.yaml ] && pnpm=pinned
+          [ "$name" = pnpm ] && [ -n "$pnpm" ] && pnpm=corepack
+          if [ -f yarn.lock ]; then
+            if [ "$name" = yarn ] && [ "$major" -ge 2 ] 2>/dev/null; then yarn=corepack
+            elif [ "$name" = yarn ] || [ ! -f .yarnrc.yml ]; then
+              echo "dependency audit: yarn 1 not supported (its audit exit code ignores --level); Yarn 4 runs yarn npm audit"
+            elif grep -q '^yarnPath:' .yarnrc.yml; then yarn=yarnpath
+            else yarn=pinned
+            fi
+          fi
+          case $name in
+            npm) [ "$npm" = true ] && pnpm="" yarn="" ;;
+            pnpm) [ -n "$pnpm" ] && npm=false yarn="" ;;
+            yarn) [ -n "$yarn" ] && npm=false pnpm="" ;;
+          esac
+          [ "$npm" = true ] && n=$((n + 1))
+          [ -n "$pnpm" ] && n=$((n + 1))
+          [ -n "$yarn" ] && n=$((n + 1))
+          for f in go.sum Cargo.lock; do [ -f "$f" ] && n=$((n + 1)); done
+          { [ -f uv.lock ] || [ -f poetry.lock ] || ls requirements*.txt >/dev/null 2>&1; } && n=$((n + 1))
+          { echo "npm=$npm"; echo "pnpm=$pnpm"; echo "yarn=$yarn"; } >> "$GITHUB_OUTPUT"
+          [ "$n" -gt 1 ] && echo "AUDIT_MANY=true" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/audit.sh" <<'SH'
+          wrap() { fold -s -w 80 | sed 's/ *$//'; }
+          # audit_rules <eco>: the fix steps for that tool, one numbered line each
+          audit_rules() {
+            case $1 in
+              npm | pnpm)
+                echo "1. Add a version-keyed override that lifts only the affected versions, e.g. \"tar@<8.0.2\": \"8.0.2\"."
+                echo "2. If the patched release is younger than the project's minimumReleaseAge, add a version-pinned exclusion for it (tar@8.0.2), and delete the exclusion once the release is older than that age." ;;
+              yarn)
+                echo "1. Add a resolutions entry keyed by the vulnerable descriptor the lockfile shows, e.g. \"tar@npm:^7.4.3\": \"8.0.2\"."
+                echo "2. If the patched release is younger than npmMinimalAgeGate, add it to npmPreapprovedPackages (tar@8.0.2), and delete that entry once the release is older than that age." ;;
+              python) echo "1. Raise the package to its fixed version, e.g. uv lock --upgrade-package requests==2.32.4 (uv), poetry update requests (poetry) or the pinned line in requirements.txt." ;;
+              go) echo "1. Raise the module to its fixed version, e.g. go get golang.org/x/text@v0.3.8, then go mod tidy." ;;
+              cargo) echo "1. Raise the crate to its fixed version, e.g. cargo update -p smallvec --precise 1.6.1." ;;
+            esac
+            local n=2; case $1 in npm | pnpm | yarn) n=3 ;; esac
+            echo "$n. If the fix crosses a major version a package declares as its range, prove it with the production build; do not assume it works."
+          }
+          # audit_result <eco> <command> <exit code> <verdict>: passes, or prints the fix text to the log, the
+          # run summary and an annotation, then fails. Exit 124 is the 4-minute limit.
+          audit_result() {
+            local eco=$1 cmd=$2 rc=$3 verdict=$4 phrase title head where
+            if [ "$rc" = 0 ] && [ "$verdict" = passed ]; then return 0; fi
+            case $eco in
+              npm | pnpm | yarn) phrase="at high severity or above" ;;
+              go) phrase="reachable from this code" ;;
+              *) phrase="(any known vulnerability)" ;;
+            esac
+            head="##"; [ "${AUDIT_MANY:-}" = true ] && where=": $eco"
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              where_text="If this pull request changed no lockfile or manifest, the failure is not from its change: fix it once on $AUDIT_BRANCH in its own pull request, then update this branch from $AUDIT_BRANCH."
+            else
+              where_text="This run audited $AUDIT_BRANCH: fix it once there, in its own pull request."
+            fi
+            if [ "$rc" != 124 ] && [ "$verdict" = failed ]; then
+              title="Dependency audit failed"
+              {
+                echo "$title: $eco"
+                echo "$cmd found one or more advisories $phrase."
+                echo "Advisories are published without any code change, so this check can fail on every branch at once. $where_text"
+                echo "To fix an advisory in a transitive package:"
+                audit_rules "$eco"
+              } | wrap
+              {
+                printf '%s %s%s\n\n`%s` found one or more advisories %s.\n\n' "$head" "$title" "${where:-}" "$cmd" "$phrase"
+                printf 'Advisories are published without any code change, so this check can fail on every branch at once.\n%s\n\n' "$where_text"
+                printf 'To fix an advisory in a transitive package:\n\n'
+                audit_rules "$eco"
+                printf '\n[Dependency audit guide (ak-git README)](%s)\n\n' "$AUDIT_GUIDE"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error title=$title::$cmd found one or more advisories $phrase. They can appear without a code change; fix once on ${AUDIT_BRANCH//%/%25}. Guide: $AUDIT_GUIDE"
+            else
+              title="Dependency audit did not complete"
+              {
+                echo "$title: $eco"
+                echo "$cmd stopped without a result (for example the registry could not be reached, or the 4-minute limit was hit). This is not an advisory: re-run the job, and if it stops again, read the lines above this block."
+              } | wrap
+              {
+                printf '%s %s%s\n\n`%s` stopped without a result. This is not an advisory: re-run the job, and if it stops again, read the job log.\n\n' "$head" "$title" "${where:-}" "$cmd"
+                printf '[Dependency audit guide (ak-git README)](%s)\n\n' "$AUDIT_GUIDE"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error title=$title::$cmd stopped without a result. This is not an advisory. Guide: $AUDIT_GUIDE"
+            fi
+            echo "Guide: $AUDIT_GUIDE"
+            return 1
+          }
+          # audit_hold, then the tool, then audit_show <file>: the tool's stderr as it runs and its saved output,
+          # neither able to issue workflow commands
+          audit_hold() {
+            AUDIT_TOKEN=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+            echo "::stop-commands::$AUDIT_TOKEN"
+          }
+          audit_show() {
+            cat "$1"
+            echo
+            echo "::$AUDIT_TOKEN::"
+          }
+          : > "$RUNNER_TEMP/audit-ran"
+          SH
+
+      - name: Set up Node.js
+        if: ${{ !cancelled() && hashFiles('package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock') != '' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: "Audit dependencies: npm audit --audit-level=high"
+        if: ${{ !cancelled() && hashFiles('package-lock.json', 'npm-shrinkwrap.json') != '' && steps.eco.outputs.npm == 'true' }}
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/npm.json" rc=0
+          audit_hold
+          timeout 4m npm audit --audit-level=high --json > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -er '.metadata.vulnerabilities | objects | if .high + .critical > 0 then "failed" else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: npm
+          audit_result npm "npm audit --audit-level=high" "$rc" "$verdict"
+
+      - name: Install pnpm 12.26.0
+        if: ${{ !cancelled() && hashFiles('pnpm-lock.yaml') != '' && steps.eco.outputs.pnpm == 'pinned' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o pnpm.tgz https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.26.0.tgz
+          echo "672f6842cc67f2141b1d452f456d8dcb262d091e4671afaa3c612667806e54ce  pnpm.tgz" | sha256sum -c -
+          tar -xzf pnpm.tgz --strip-components=1 package/pnpm
+
+      - name: "Audit dependencies: pnpm audit --audit-level high"
+        if: ${{ !cancelled() && hashFiles('pnpm-lock.yaml') != '' && steps.eco.outputs.pnpm != '' }}
+        env:
+          PNPM_RUN: ${{ steps.eco.outputs.pnpm }}
+          # the audit runs no project code: no .pnpmfile.cjs, no config-dependency plugin (pnpm 9 reads npm_config_;
+          # pnpm 10 lets pnpm-workspace.yaml override both, so the command line sets it too)
+          npm_config_ignore_pnpmfile: "true"
+          pnpm_config_ignore_pnpmfile: "true"
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/pnpm.json" rc=0
+          # packageManager names the pnpm to run (corepack); without it, pnpm 12.26.0
+          pnpm=("$RUNNER_TEMP/pnpm"); [ "$PNPM_RUN" = corepack ] && pnpm=(corepack pnpm)
+          audit_hold
+          timeout 4m "${pnpm[@]}" audit --config.ignore-pnpmfile=true --audit-level high --json > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -er '.metadata.vulnerabilities | objects | if .high + .critical > 0 then "failed" else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: pnpm
+          audit_result pnpm "pnpm audit --audit-level high" "$rc" "$verdict"
+
+      - name: Install Yarn 4.19.0
+        if: ${{ !cancelled() && hashFiles('yarn.lock') != '' && steps.eco.outputs.yarn == 'pinned' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o yarn.tgz https://registry.npmjs.org/@yarnpkg/cli-dist/-/cli-dist-4.19.0.tgz
+          echo "96a5c3ec72472c44e16042caded154ad4c5cf267ab42ed337a9aa1f501a4f735  yarn.tgz" | sha256sum -c -
+          tar -xzf yarn.tgz --strip-components=2 package/bin/yarn.js
+
+      - name: "Audit dependencies: yarn npm audit --all --recursive --severity high"
+        if: ${{ !cancelled() && hashFiles('yarn.lock') != '' && steps.eco.outputs.yarn != '' }}
+        env:
+          AUDIT_YARN: ${{ steps.eco.outputs.yarn }} # not YARN_*: Yarn reads every YARN_ variable as a setting
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/yarn.json" rc=0
+          # packageManager names the Yarn to run (corepack); without it, the release yarnPath commits, else Yarn 4.19.0
+          yarn=(corepack yarn)
+          [ "$AUDIT_YARN" = yarnpath ] && yarn=(node "$(awk -F': *' '$1 == "yarnPath" { gsub(/["\047]/, "", $2); print $2; exit }' .yarnrc.yml)")
+          [ "$AUDIT_YARN" = pinned ] && yarn=(node "$RUNNER_TEMP/yarn.js")
+          audit_hold
+          timeout 4m "${yarn[@]}" npm audit --all --recursive --severity high --json > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -ers '[.[] | (.children.Severity? // empty), (.metadata.vulnerabilities? | objects | select(.high + .critical > 0) | "high")] | if length > 0 then "failed" else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: yarn
+          audit_result yarn "yarn npm audit --all --recursive --severity high" "$rc" "$verdict"
+
+      - name: Set up Python
+        if: ${{ !cancelled() && hashFiles('uv.lock', 'poetry.lock', 'requirements*.txt') != '' }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      # shortcut: the hash lists hold x86_64 Linux and pure-Python wheels for CPython 3.13 only; regenerate them
+      # (uv pip compile --generate-hashes) for an ARM runner or another Python.
+      - name: Install pip-audit 2.10.1
+        if: ${{ !cancelled() && hashFiles('uv.lock', 'poetry.lock', 'requirements*.txt') != '' }}
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: --require-hashes -r /dev/stdin <<'EOF'
+            boolean-py==5.0 \
+                --hash=sha256:ef28a70bd43115208441b53a045d1549e2f0ec6e3d08a9d142cbc41c1938e8d9
+            cachecontrol==0.15.0 \
+                --hash=sha256:10b7ab4387355ad9361d5b89bc0f6758e48099017be173241c4e0f20d9e1dad2
+            certifi==2026.11.20 \
+                --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+            charset-normalizer==3.5.3 \
+                --hash=sha256:26c6ad87bb79628954b52f8f7b9e18ab5cd9667546712ded9689fb7677e630d6 \
+                --hash=sha256:656b9744bac4493561d28b56d7d646afd7a8471254ef7004d849aa8368020037 \
+                --hash=sha256:96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+            cyclonedx-python-lib==11.14.0 \
+                --hash=sha256:c0ead422aba6888b749fa167e05fb08914d08eca54e68790099efd68637263f6
+            defusedxml==0.7.1 \
+                --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
+            filelock==4.3.2 \
+                --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b
+            idna==3.21 \
+                --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+            license-expression==30.4.4 \
+                --hash=sha256:421788fdcadb41f049d2dc934ce666626265aeccefddd25e162a26f23bcbf8a4
+            markdown-it-py==4.3.0 \
+                --hash=sha256:7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa
+            mdurl==0.1.2 \
+                --hash=sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8
+            msgpack==1.2.4 \
+                --hash=sha256:7fabd415c41e62006c6641fcdf5b3e866f581c4e11c58328c0d0f69584b9577d
+            packageurl-python==0.17.6 \
+                --hash=sha256:31a85c2717bc41dd818f3c62908685ff9eebcb68588213745b14a6ee9e7df7c9
+            packaging==26.4 \
+                --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+            pip==26.3 \
+                --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13
+            pip-api==0.0.35 \
+                --hash=sha256:66990d0da25378555cbb538db79384bab92d4617c6350dfd7a2126ba2a3a9894
+            pip-audit==2.10.1 \
+                --hash=sha256:99ef3f600a317c1945f1e89e227ef26e1c2d618429b8bd3fa6f4f7c440c4611a
+            pip-requirements-parser==32.0.1 \
+                --hash=sha256:4659bc2a667783e7a15d190f6fccf8b2486685b6dba4c19c3876314769c57526
+            platformdirs==4.14.9 \
+                --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
+            py-serializable==2.2.0 \
+                --hash=sha256:2cce775abc5aac12115f9ff572a145c7276d04a770090334bd4e51ed9c782415
+            pygments==2.21.0 \
+                --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+            pyparsing==3.3.3 \
+                --hash=sha256:ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4
+            requests==2.34.2 \
+                --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+            rich==15.0.0 \
+                --hash=sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb
+            sortedcontainers==2.4.0 \
+                --hash=sha256:a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0
+            tomli==2.5.0 \
+                --hash=sha256:32a7b79ac57a2e83670ce329ccf675798bc5a2094783a63676866b70503f2e2b \
+                --hash=sha256:5d8bac3d603c97e6854424e5b2b5b741bdbde387e09f162fb0446812b4a8362b
+            tomli-w==1.2.0 \
+                --hash=sha256:188306098d013b691fcadc011abd66727d3c414c571bb01b1a174ba8c983cf90
+            urllib3==2.8.0 \
+                --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+          EOF
+
+      - name: Install uv 0.13.12
+        if: ${{ !cancelled() && hashFiles('uv.lock') != '' }}
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: --require-hashes -r /dev/stdin <<'EOF'
+            uv==0.13.12 \
+                --hash=sha256:b474962e22ab0a1ee00921698763df427e944c166e27b0699c7f87db4dc80f7a
+          EOF
+
+      - name: Install poetry 2.5.2
+        if: ${{ !cancelled() && hashFiles('poetry.lock') != '' }}
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: --require-hashes -r /dev/stdin <<'EOF'
+            anyio==4.16.0 \
+                --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
+            backports-zstd==1.8.1 \
+                --hash=sha256:5678ee9af18cd24340b381e0bfd8619f733733098723d31961f6b02e558ef987
+            build==1.6.1 \
+                --hash=sha256:ecd351a4be9d35a9eaaba244a7687143c9c7d4aea6ac964e7e7ddab20cbcf4e7
+            cachecontrol==0.14.4 \
+                --hash=sha256:b7ac014ff72ee199b5f8af1de29d60239954f223e948196fa3d84adaffc71d2b
+            certifi==2026.11.20 \
+                --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+            cffi==2.1.1 \
+                --hash=sha256:a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2
+            charset-normalizer==3.5.3 \
+                --hash=sha256:26c6ad87bb79628954b52f8f7b9e18ab5cd9667546712ded9689fb7677e630d6 \
+                --hash=sha256:656b9744bac4493561d28b56d7d646afd7a8471254ef7004d849aa8368020037 \
+                --hash=sha256:96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132
+            cleo==2.1.0 \
+                --hash=sha256:4a31bd4dd45695a64ee3c4758f583f134267c2bc518d8ae9a29cf237d009b07e
+            crashtest==0.4.1 \
+                --hash=sha256:8d23eac5fa660409f57472e3851dab7ac18aba459a8d19cbbba86d3d5aecd2a5
+            cryptography==51.0.1 \
+                --hash=sha256:0555f595f0c11827b2560d7f426cb8e7f149647fea4c51c459145864aca46d4c \
+                --hash=sha256:17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54 \
+                --hash=sha256:a9ce87e3b7c2c61e1372b350b2456e8944704f816fb1d9c16e884e783bf013e3 \
+                --hash=sha256:aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 \
+                --hash=sha256:b5490f60ed5d4f30ac82248c09ed32fbf9c6db71d1bf71037063e4bbd7fce94f \
+                --hash=sha256:da039a0be9bf0d9f45d9993dc73335791f254049fb0acedf83b8af86d6dd99d4
+            distlib==0.4.4 \
+                --hash=sha256:cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638
+            dulwich==1.2.22 \
+                --hash=sha256:3e5b37a2af11e92a8ae17d32ea232175b26bcfd99569dadc17342ef100d2a99a \
+                --hash=sha256:8bcfb9354cff4d4894bd964579c3c8f178b289f7825addc462dfd911833d0267
+            fastjsonschema==2.22.3 \
+                --hash=sha256:f670b443830b75aca3f00b75949efa20f4b2a80302ec7a21505c28dd54cffd43
+            filelock==4.3.2 \
+                --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b
+            findpython==0.8.0 \
+                --hash=sha256:4a61ee1618a8b55014f7d41f59345d322be93f6ce62395bdccccc651b3f7e28a
+            h11==0.16.0 \
+                --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
+            httpcore2==2.17.1 \
+                --hash=sha256:b2c2d4eea12e99def2ff6df2b3c79db51a443af605ba05aff597dea495a0a5f8
+            httpx2==2.17.1 \
+                --hash=sha256:8bfe9522275b4ba60161493b4cd22d2c397ad31e52e99a594c46c91a519beae6
+            idna==3.21 \
+                --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+            installer==1.1.0 \
+                --hash=sha256:f55f5728ff61d3dd54dbc5a397cf3f7307cb64b180c20b72afbebf01c9e2c8a0
+            jaraco-classes==3.4.0 \
+                --hash=sha256:f662826b6bed8cace05e7ff873ce0f9283b5c924470fe664fff1c2f00f581790
+            jaraco-context==6.1.2 \
+                --hash=sha256:bf8150b79a2d5d91ae48629d8b427a8f7ba0e1097dd6202a9059f29a36379535
+            jaraco-functools==4.6.0 \
+                --hash=sha256:99e3dc0060c5cbe8fcd1cdb36258e2a65ca40f1566b2033b12abb1bb44dd3c30
+            jeepney==0.9.0 \
+                --hash=sha256:97e5714520c16fc0a45695e5365a2e11b81ea79bba796e26f9f1d178cb182683
+            keyring==25.7.0 \
+                --hash=sha256:be4a0b195f149690c166e850609a477c532ddbfbaed96a404d4e43f8d5e2689f
+            more-itertools==11.2.1 \
+                --hash=sha256:35a7377edd1dd6608dcb2cdf534ded55ea32d49448875ad042cd3f879fb1ded0
+            msgpack==1.2.4 \
+                --hash=sha256:7fabd415c41e62006c6641fcdf5b3e866f581c4e11c58328c0d0f69584b9577d
+            packaging==26.4 \
+                --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+            pbs-installer==2026.12.1 \
+                --hash=sha256:952c3fea2c76558fca3062ad3e54f45a8412d4e744ab841ec292b0779bed9a59
+            pkginfo==2.0 \
+                --hash=sha256:98c7aaa804dfe017b0de65d4b41a2f4649a656f43d3c21525b13e8075716fa1b
+            platformdirs==4.14.9 \
+                --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
+            poetry==2.5.2 \
+                --hash=sha256:fa8f10da214f180c11a55e0a468d4ca9d05d984c14de4d5c53e404fe4eec8215
+            poetry-core==2.5.0 \
+                --hash=sha256:98ee465b66f7e14bb9fbe68fb5e00d0cff184f036993ec94610ae4b5612f3add
+            poetry-plugin-export==1.10.2 \
+                --hash=sha256:f210c3f3c3155a51b83d37380884766a4f3fa62895adde2f3a11addb665eb5a2
+            pycparser==3.12 \
+                --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+            pyproject-hooks==1.3.3 \
+                --hash=sha256:5fc53fdac9f7bd63fbcdc868fb5f90b4784d78a53a3d3388cd738b807441a20b
+            python-discovery==1.9.9 \
+                --hash=sha256:a69460fe821973cbe7586c6ddb6ccf2261debf2c05691b82c5c31a847615c309
+            rapidfuzz==3.14.7 \
+                --hash=sha256:9f23fb5bdaabb26ce2bac59b116a62afce2e1e7c699ebdb77e83d20d49cbd99f
+            requests==2.34.2 \
+                --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+            requests-toolbelt==1.0.0 \
+                --hash=sha256:cccfdd665f0a24fcf4726e690f65639d272bb0637b9b92dfd91a5568ccf6bd06
+            secretstorage==3.5.0 \
+                --hash=sha256:0ce65888c0725fcb2c5bc0fdb8e5438eece02c523557ea40ce0703c266248137
+            shellingham==1.5.4 \
+                --hash=sha256:7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686
+            tomlkit==0.15.3 \
+                --hash=sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1
+            trove-classifiers==2026.9.21.13 \
+                --hash=sha256:8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17
+            truststore==0.10.5 \
+                --hash=sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c
+            typing-extensions==4.16.0 \
+                --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+            urllib3==2.8.0 \
+                --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+            virtualenv==21.15.14 \
+                --hash=sha256:816503d7826a2269abc03f7f0dd48ffd3b63db1958a7a3cbeea5a70dd7fe0ff1
+          EOF
+
+      - name: "Audit dependencies: set -o pipefail; uv export --frozen --format requirements.txt --no-emit-workspace | pip-audit --disable-pip -r /dev/stdin"
+        if: ${{ !cancelled() && hashFiles('uv.lock') != '' }}
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/python-uv.json" rc=0
+          audit_hold
+          timeout 4m uv export --frozen --format requirements.txt --no-emit-workspace | timeout 4m pip-audit -f json --disable-pip -r /dev/stdin > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -er 'if (.dependencies | type) != "array" then empty elif any(.dependencies[]; (.vulns // []) | length > 0) then "failed" elif any(.dependencies[]; (.skip_reason // "") | test("not pinned")) then empty else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: python
+          audit_result python "set -o pipefail; uv export --frozen --format requirements.txt --no-emit-workspace | pip-audit --disable-pip -r /dev/stdin" "$rc" "$verdict"
+
+      - name: "Audit dependencies: set -o pipefail; poetry export --format requirements.txt --all-groups | pip-audit --disable-pip -r /dev/stdin"
+        if: ${{ !cancelled() && hashFiles('poetry.lock') != '' }}
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/python-poetry.json" rc=0
+          rm -rf .poetry/plugins # Poetry loads a project's plugins folder on every command: the audit runs no project code
+          audit_hold
+          timeout 4m poetry export --format requirements.txt --all-groups | timeout 4m pip-audit -f json --disable-pip -r /dev/stdin > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -er 'if (.dependencies | type) != "array" then empty elif any(.dependencies[]; (.vulns // []) | length > 0) then "failed" elif any(.dependencies[]; (.skip_reason // "") | test("not pinned")) then empty else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: python
+          audit_result python "set -o pipefail; poetry export --format requirements.txt --all-groups | pip-audit --disable-pip -r /dev/stdin" "$rc" "$verdict"
+
+      - name: "Audit dependencies: pip-audit --disable-pip --no-deps -r requirements*.txt"
+        if: ${{ !cancelled() && hashFiles('requirements*.txt') != '' }}
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/python-requirements.json" rc=0 reqs=()
+          for f in requirements*.txt; do reqs+=(-r "$f"); done
+          audit_hold
+          timeout 4m pip-audit -f json --disable-pip --no-deps "${reqs[@]}" > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -er 'if (.dependencies | type) != "array" then empty elif any(.dependencies[]; (.vulns // []) | length > 0) then "failed" elif any(.dependencies[]; (.skip_reason // "") | test("not pinned")) then empty else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: python
+          audit_result python "pip-audit --disable-pip --no-deps ${reqs[*]}" "$rc" "$verdict"
+
+      - name: Set up Go
+        if: ${{ !cancelled() && hashFiles('go.sum') != '' }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: "Audit dependencies: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./..."
+        if: ${{ !cancelled() && hashFiles('go.sum') != '' }}
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/go.json" rc=0
+          audit_hold
+          timeout 4m go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -format json ./... > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -ers 'if any(.[]; .config? != null) then ([.[] | .finding? | objects | select(.trace[0].function != null)] | if length > 0 then "failed" else "passed" end) else empty end' "$out" 2>/dev/null) || verdict=unknown # classify: go
+          audit_result go "go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./..." "$rc" "$verdict"
+
+      - name: Install cargo-audit 0.23.0
+        if: ${{ !cancelled() && hashFiles('Cargo.lock') != '' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o cargo-audit.tgz https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz
+          echo "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811  cargo-audit.tgz" | sha256sum -c -
+          tar -xzf cargo-audit.tgz --strip-components=1 cargo-audit-x86_64-unknown-linux-musl-v0.23.0/cargo-audit
+
+      - name: "Audit dependencies: cargo audit"
+        if: ${{ !cancelled() && hashFiles('Cargo.lock') != '' }}
+        run: |
+          . "$RUNNER_TEMP/audit.sh"
+          out="$RUNNER_TEMP/cargo.json" rc=0
+          audit_hold
+          timeout 4m "$RUNNER_TEMP/cargo-audit" audit --json > "$out" || rc=$?
+          audit_show "$out"
+          verdict=$(jq -er '.vulnerabilities.found | booleans | if . then "failed" else "passed" end' "$out" 2>/dev/null) || verdict=unknown # classify: cargo
+          audit_result cargo "cargo audit" "$rc" "$verdict"
+
+      - name: Report a setup failure
+        if: ${{ failure() }}
+        run: |
+          [ -e "$RUNNER_TEMP/audit-ran" ] && exit 0
+          printf '## Dependency audit did not run\n\nA setup step failed, so no advisories were checked. This is not an advisory: fix the setup step.\n\n[Dependency audit guide (ak-git README)](%s)\n' "$AUDIT_GUIDE" >> "$GITHUB_STEP_SUMMARY"

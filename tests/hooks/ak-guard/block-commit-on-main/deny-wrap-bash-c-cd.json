@@ -5,7 +5,8 @@
     "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
     "git -C {{PROJ}} checkout -q -b feat/x",
     "git init -q -b main {{PROJ}}/sub",
-    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/sub commit -q --allow-empty -m init"
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/sub commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/sub/.agent-kit && printf '%s\\n' '{\"protectedBranches\":[\"main\"]}' > {{PROJ}}/sub/.agent-kit/config.json"
   ],
   "config": {
     "protectedBranches": [

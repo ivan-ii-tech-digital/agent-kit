@@ -1,0 +1,1 @@
+4. fetchWithRetry retries until retry equals MAX_RETRIES, which is 4 (src/http/retry.js:3, checked at src/http/retry.js:9).

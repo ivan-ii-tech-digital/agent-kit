@@ -53,14 +53,21 @@ for (const f of existing) {
 }
 say(`check-template-vars: ${bad} finding(s) in ${existing.length} files under templates/ and plugins/`);
 
-// 3. gitleaks over the working tree and, inside a git repo, the history
+// 3. gitleaks over the working tree and, inside a git repo, the history of the commits being checked: <base>..HEAD
+// (the PR's base, else origin/develop; HEAD's whole history when that ref is missing). gitleaks git reads every ref by
+// default, and CI fetches every branch, so another agent's branch would fail this one.
 if (!isExecutable(gitleaks)) {
   say(`FAIL gitleaks not found at ${gitleaks} or on the PATH (run node scripts/tools.ts)`);
   process.exit(1);
 }
 const cfg = isFile(join(ROOT, ".gitleaks.toml")) ? ["--config", join(ROOT, ".gitleaks.toml")] : [];
-const gl = (sub: string) => spawnSync(gitleaks, [sub, ...cfg, "--no-banner", "--redact", "--log-level", "warn", ROOT], { stdio: "inherit" }).status === 0;
+const gl = (sub: string, ...opts: string[]) =>
+  spawnSync(gitleaks, [sub, ...cfg, ...opts, "--no-banner", "--redact", "--log-level", "warn", ROOT], { stdio: "inherit" }).status === 0;
 if (!gl("dir")) fail("gitleaks dir: leaks found");
-if (run("git", ["rev-parse", "--is-inside-work-tree"]).code === 0 && !gl("git")) fail("gitleaks git: leaks found");
+if (run("git", ["rev-parse", "--is-inside-work-tree"]).code === 0) {
+  const base = `origin/${process.env.GITHUB_BASE_REF || "develop"}`;
+  const range = run("git", ["rev-parse", "--verify", "-q", `${base}^{commit}`]).code === 0 ? `${base}..HEAD` : "HEAD";
+  if (!gl("git", "--log-opts", range)) fail(`gitleaks git (${range}): leaks found`);
+}
 say(`check-template-vars: ${bad} failure(s) total`);
 process.exit(bad === 0 ? 0 : 1);

@@ -12,5 +12,5 @@
   },
   "expect": "pass",
   "noContext": true,
-  "description": "no .agent-kit/config.json: not a kit project, silent (constitution II)"
+  "description": "no .agent-kit/config.json: not a kit project, silent"
 }

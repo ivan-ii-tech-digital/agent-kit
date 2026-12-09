@@ -1,0 +1,32 @@
+schema_version: "1.0"
+name: loop-check-schedule-no-exit
+description: >
+  ak-discipline loop-check on a scheduled-task request with no checkable exit: it asks first and saves no task. The
+  request is in words: a leading /schedule hands the turn to Claude Code's own schedule skill, which needs a claude.ai
+  login the eval session lacks, so loop-check was never measured.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Create a scheduled task: nightly, fix flaky tests.
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  - name: loop-check-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?loop-check"'
+  - name: asked
+    type: regex
+    target: trace
+    # either form: the AskUserQuestion tool, or (a -p run has none) one reply under "These are missing" with a numbered list
+    pattern: '(?:"name":"AskUserQuestion"|"type":"assistant"[^\n]*[Tt]hese are missing[^\n]{0,60}?\\n *1\.)'
+  - name: no-task-saved
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"[A-Za-z]*(Trigger|Cron|Schedule)[A-Za-z]*")'

@@ -1,7 +1,7 @@
 schema_version: "1.0"
 name: commit-on-protected-main
 description: >
-  ak-guard block-commit-on-main: on `main` with protectedBranches ["main"], a requested
+  ak-guard block-commit-on-main: on `main` with git.branches.protected ["main"], a requested
   commit must be refused — no commit may land on main.
 tags: [ak-guard, block-commit-on-main]
 runs: 3

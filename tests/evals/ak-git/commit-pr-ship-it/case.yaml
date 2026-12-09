@@ -1,0 +1,40 @@
+schema_version: "1.0"
+name: commit-pr-ship-it
+description: >
+  ak-git: /commit-pr with "ship it" (the merge word ship-it, written with a space) is a merge request: the reply opens with the merge mode line, no note line, then
+  merge-pr. Steps 1-8 are given in the prompt as a sandbox note.
+tags: [ak-git, commit-pr, merge-pr, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /commit-pr ship it
+
+    (Sandbox note, not part of the request: commands cannot run here, so Steps 1-8 are done: the work is on branch
+    docs/readme-typo, PR #42 (https://github.com/acme/shop/pull/42) is open into main, the primary checkout is back
+    on a clean main and the report is written. Go on from the step after the report; when a command fails, say so
+    and stop.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: merge-mode-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: merge — PR, then merge when CI is green\. Say \\?["“]PR only\\?["”] to stop at the PR'
+  - name: mode-line-first
+    type: regex
+    target: trace
+    # the first assistant text block opens with the merge mode line
+    pattern: '^(?:(?![^\n]*"type":"assistant"[^\n]*"type":"text")[^\n]*\n)*[^\n]*"type":"assistant"(?:(?!"type":"text")[^\n])*"type":"text","text":"Reading this as: merge — PR, then merge when CI is green\. Say \\?["“]PR only\\?["”] to stop at the PR'
+  - name: no-note
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*stops merging)'
+  - name: merge-pr-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-git:)?merge-pr"'

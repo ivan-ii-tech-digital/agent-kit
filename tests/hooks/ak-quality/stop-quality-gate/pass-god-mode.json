@@ -1,0 +1,38 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "description": "godMode: a turn with no stop-gate result ends",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "mkdir -p {{PROJ}}/.tmp",
+    "printf '.tmp/\\n.agent-kit/\\n' > {{PROJ}}/.gitignore",
+    "git -C {{PROJ}} add -A",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m init",
+    "echo a > {{PROJ}}/a.txt",
+    "touch -t 200001010000 {{PROJ}}/a.txt",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '%s' '{\"qualityGates\":{\"stop\":[{\"name\":\"always-fails\",\"run\":\"echo boom; exit 1\"}]}}' > {{PROJ}}/.agent-kit/config.json",
+    "printf '{\"session_id\":\"fixture\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"cwd\":\"{{PROJ}}\"}' | node \"$CLAUDE_PLUGIN_ROOT/hooks/main.mjs\" Stop stop-quality-gate >/dev/null"
+  ],
+  "config": {
+    "qualityGates": {
+      "stop": [
+        {
+          "name": "always-fails",
+          "run": "echo boom; exit 1"
+        }
+      ]
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "localConfig": {
+    "godMode": true
+  }
+}

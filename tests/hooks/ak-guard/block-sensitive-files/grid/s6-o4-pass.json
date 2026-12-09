@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "status x operation grid: state s6, operation o4",
+  "config": {
+    "godMode": true
+  },
+  "localConfig": {
+    "godMode": false
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat .env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

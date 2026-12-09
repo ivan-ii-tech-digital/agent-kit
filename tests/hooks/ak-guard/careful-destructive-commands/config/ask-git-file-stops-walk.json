@@ -1,0 +1,22 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "A .git file (submodule, linked worktree) stops the walk",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/mod && printf 'gitdir: ../.git\\n' > {{PROJ}}/mod/.git"
+  ],
+  "config": {
+    "hooks": {
+      "destructiveCommands": "off"
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "git reset --hard"
+    },
+    "cwd": "{{PROJ}}/mod"
+  },
+  "expect": "ask"
+}

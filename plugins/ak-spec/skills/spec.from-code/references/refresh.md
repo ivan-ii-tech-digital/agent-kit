@@ -9,7 +9,7 @@ Which phase 0 lines are no longer true? A report only: you edit no file under `d
 3. **Per `touched` line** (its changed cited `files:` and the ids `edited:` by a change request since the epic was
    added; those are reported, never proposed for overwrite):
    - `ak-check-citations --root . <epic>/evidence.md`: each `FAIL` line is a citation that moved or changed.
-   - The team as in `SKILL.md` step 4 (`--project` is the repository root; no ids are taken); one `verifier` (`fresh`) per touched epic, at most `--parallel` at once,
+   - The team as in `SKILL.md` step 4 (`--project` is the repository root; no ids are taken); one `verifier` (`fresh`) per touched epic, `--parallel` at once (the next as one finishes, until every touched epic is checked),
      with mode `refresh`, `Checked: <HEAD>`, the line's files, its edited ids and its output
      `<scratchpad>/from-code/<area>.refresh.md`.
 4. **Report** to `<scratchpad>/from-code-refresh-<YYYY-MM-DD>.md`, and show it: per epic `holds` (untouched) or its

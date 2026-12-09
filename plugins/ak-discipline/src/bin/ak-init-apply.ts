@@ -1,22 +1,31 @@
 // ak-init-apply: /ak-init's file steps in the project root — the .gitignore entries, the additive
 // .claude/settings.json merge, the attribution block, with ak-spec the archive deny rule and docs/archive/.ignore,
-// the .claude/worktrees/ ignore line, the confirmed branchStrategy in .agent-kit/config.json (only when it has none),
-// and the CLAUDE.md context imports (product.md, stack.md, docs/constitution.md when present).
-// Usage: ak-init-apply --bundles <csv> [--branches <development>[,<production>]]
+// the .claude/worktrees/ ignore line, the confirmed git.branches in .agent-kit/config.json (only when it sets no development branch),
+// REVIEW.md from review.pathChecklists (with --review, created once, never rewritten), and the CLAUDE.md context
+// imports (product.md, stack.md, docs/constitution.md when present; the REVIEW.md pointer line when it exists).
+// Usage: ak-init-apply --bundles <csv> [--branches <development>[,<production>]] [--review]
 //          (csv of ak-team, ak-spec, ak-startup; empty for ak-core only)
 //        ak-init-apply --print-branches   the proposal: "development <branch|->" and "production <branch|->" from
 //          origin (origin/HEAD, else the remote's HEAD; production: a separate origin main or master), writes nothing
-// One "created|skipped|merged|stopped <what>" line per step. Exit 2 when settings.json is not a valid JSON
-// object (left exactly as it is; the other steps still run) or on a usage error.
+//        ak-init-apply --print-review   "review offer|exists|none|all-missing <paths…>": whether /ak-init offers
+//          REVIEW.md; reads the checklists only when there is no REVIEW.md, writes nothing
+//        ak-init-apply --print-audit [--branch <dev>] [--js npm|pnpm|yarn] [--ci-audit '<file>|<job>|<run line>']...
+//          the dependency audit offer (_audit.ts): a dry-run block, "options" and "option" lines, report lines; writes
+//          nothing. --audit <both|workflow|check|skip> (with --js and --ci-audit) beside --bundles writes it after git.branches.
+// One "created|skipped|merged|stopped <what>" line per step. Exit 2 with a "stopped <file>" line when settings.json is
+// not a valid JSON object (left exactly as it is; the other steps still run) or a dependency audit file could not be
+// written, or on a usage error.
 import * as fs from "node:fs";
-import { at, git, pretty } from "../lib.ts";
+import * as path from "node:path";
+import { akConfig, at, configDir, git, pathChecklists, pretty } from "../lib.ts";
 import { err, lines, out, runT } from "./_kit-common.ts";
+import { applyAudit, auditArgs, printAudit } from "./_audit.ts";
 
 const die = (m: string): never => {
   err(`ak-init-apply: ${m}\n`);
   process.exit(2);
 };
-const usage = "usage: ak-init-apply --bundles <csv> [--branches <development>[,<production>]] | --print-branches";
+const usage = "usage: ak-init-apply --bundles <csv> [--branches <development>[,<production>]] [--review] [--audit <both|workflow|check|skip>] | --print-branches | --print-review | --print-audit";
 const gout = (args: string[]): string => git(args).stdout.replace(/\n+$/, "");
 const gok = (args: string[]): boolean => git(args).status === 0;
 const top = git(["rev-parse", "--show-toplevel"]);
@@ -28,6 +37,156 @@ try {
   die(`cannot enter ${root}`);
 }
 const argv = process.argv.slice(2);
+// --- dependency audit flags (_audit.ts): taken out before the parse below ---
+const audit = auditArgs(argv);
+if (audit.err) die(audit.err);
+if (argv[0] === "--print-audit" && argv.length === 1 && !audit.mode) {
+  printAudit(audit.js, audit.ci, audit.branch);
+  process.exit(0);
+}
+if (audit.branch || (!audit.mode && (audit.js || audit.ci.length))) die(usage);
+
+// --- REVIEW.md: the project's review.pathChecklists, each under its glob. A committed config or checklist someone else
+// wrote becomes a file the user is told to commit, so each entry is confined before any read: a string path inside the
+// repository (its real path too) that git tracks, a regular file, at most 64 KiB (256 KiB in all), no control character. ---
+const CAP = 64 * 1024;
+const TOTAL = 256 * 1024;
+const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
+type Checklist = { glob: string; path: string; text: string };
+function loadChecklist(glob: string, v: unknown, base: string, top: string, budget: number): { text: string } | { why: string } {
+  if (typeof v !== "string" || !v) return { why: "not a path" };
+  if (CTRL.test(glob) || CTRL.test(v)) return { why: "control character" };
+  const n = path.normalize(v);
+  if (path.isAbsolute(v) || v.startsWith("~") || n.split(/[\\/]/).includes("..")) return { why: "outside the repository" };
+  let real: string;
+  try {
+    real = fs.realpathSync(path.join(base, n));
+  } catch {
+    return { why: "missing" };
+  }
+  if (!real.startsWith(top + path.sep)) return { why: "outside the repository" };
+  let fd: number | undefined;
+  try {
+    if (!fs.statSync(real).isFile()) return { why: "not a file" };
+    // an ignored or untracked file (.env, .git/config, config.local.json) is private even inside the checkout
+    const rel = path.relative(top, real).split(path.sep).join("/");
+    if (git(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", rel]).status !== 0) return { why: "not tracked by git" };
+    // non-blocking: a FIFO swapped in after the stat never hangs the open
+    fd = fs.openSync(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+    if (!fs.fstatSync(fd).isFile()) return { why: "not a file" };
+    const cap = Math.min(CAP, budget);
+    const buf = Buffer.alloc(cap + 1);
+    const got = fs.readSync(fd, buf, 0, cap + 1, 0);
+    if (got > cap) return { why: "too large" };
+    const text = buf.subarray(0, got).toString("utf8");
+    return text.trim() ? { text } : { why: "empty" };
+  } catch {
+    return { why: "missing" };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+// reviewProbe(): exists (REVIEW.md is there as a file, link or folder; macOS's review.md counts), none (no checklist
+// configured), all-missing (every entry left out) or offer, with the usable checklists and one line per entry left out.
+// shortcut: an integer-like glob ("42") is listed first (JS key order); a real glob never is
+function reviewProbe(): { kind: string; ok: Checklist[]; left: string[]; names: string[] } {
+  const res = { kind: "exists", ok: [] as Checklist[], left: [] as string[], names: [] as string[] };
+  if (fs.lstatSync("REVIEW.md", { throwIfNoEntry: false })) return res;
+  const pairs = pathChecklists(akConfig(root));
+  if (!pairs.length) return { ...res, kind: "none" };
+  const base = configDir(root) ?? root;
+  const top = fs.realpathSync(root);
+  let used = 0;
+  for (const [glob, v] of pairs) {
+    const r = loadChecklist(glob, v, base, top, TOTAL - used);
+    const name = JSON.stringify(v);
+    if ("why" in r) {
+      res.left.push(`left out ${name} (${r.why})`);
+      res.names.push(name);
+    } else {
+      used += Buffer.byteLength(r.text);
+      res.ok.push({ glob, path: v as string, text: r.text });
+    }
+  }
+  return { ...res, kind: res.ok.length ? "offer" : "all-missing" };
+}
+// codeSpan(s): s in a code span whose backtick run is one longer than any run inside it
+const codeSpan = (s: string): string => {
+  const tick = "`".repeat(Math.max(0, ...(s.match(/`+/g) ?? []).map((r) => r.length)) + 1);
+  const pad = s.startsWith("`") || s.endsWith("`") ? " " : "";
+  return `${tick}${pad}${s}${pad}${tick}`;
+};
+// demote(text): ATX headings outside fenced blocks two levels down (past H6 a bold line). The fence scan is
+// ak-check-citations' (backtick or tilde, closed by a run at least as long).
+// shortcut: setext headings are not demoted; add it when a checklist uses one
+function demote(text: string): string[] {
+  const lines = text.replace(/\r\n/g, "\n").replace(/\n+$/, "").split("\n");
+  const run = (s: string, c: string): number => {
+    let k = 0;
+    while (s[k] === c) k++;
+    return k;
+  };
+  let fence = false;
+  let fch = "";
+  let flen = 0;
+  return lines.map((line) => {
+    if (!fence && /^\s*(```|~~~)/.test(line)) {
+      const m = line.replace(/^\s*/, "");
+      fch = m[0];
+      flen = run(m, fch);
+      fence = true;
+      return line;
+    }
+    if (fence) {
+      const m = line.trim();
+      const k = run(m, fch);
+      if (k >= flen && k === m.length) fence = false;
+      return line;
+    }
+    const h = /^( {0,3})(#{1,6})([ \t].*|)$/.exec(line);
+    if (!h) return line;
+    const level = h[2].length + 2;
+    return level <= 6 ? `${h[1]}${"#".repeat(level)}${h[3]}` : `**${h[3].replace(/[ \t]+#+[ \t]*$/, "").trim()}**`;
+  });
+}
+// renderReview(ok): the file's bytes: one H1, the visible "written once" line, then each checklist under its glob in
+// the config's order; no sort and no locale, "\n" line endings.
+function renderReview(ok: Checklist[]): string {
+  const paths = [...new Set(ok.map((c) => c.path))].join(", ");
+  const parts = ["# Review instructions", "", `Written once by /ak-init from ${paths}. Edit this file; /ak-init never rewrites it.`];
+  for (const c of ok) parts.push("", `## Changes under ${codeSpan(c.glob)}`, "", ...demote(c.text));
+  return `${parts.join("\n")}\n`;
+}
+// writeReview(text): create-only: a temp file beside it, then a hard link to REVIEW.md, which never replaces or writes
+// through an existing name; the temp file always goes.
+function writeReview(text: string): string {
+  const t = `.REVIEW.md.${process.pid}${Math.random().toString(36).slice(2, 8)}`;
+  let made = false;
+  try {
+    const fd = fs.openSync(t, "wx");
+    made = true;
+    try {
+      fs.writeFileSync(fd, text);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.linkSync(t, "REVIEW.md");
+    return "created REVIEW.md";
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code ?? String(e);
+    return made && code === "EEXIST" ? "skipped REVIEW.md (exists)" : `stopped REVIEW.md: ${code}`;
+  } finally {
+    if (made) fs.rmSync(t, { force: true });
+  }
+}
+
+if (argv[0] === "--print-review" && argv.length === 1) {
+  const r = reviewProbe();
+  out(`review ${r.kind}${(r.kind === "offer" ? [...new Set(r.ok.map((c) => c.path))] : r.names).map((p) => ` ${p}`).join("")}\n`);
+  process.exit(0);
+}
+const review = argv[0] === "--bundles" && argv[argv.length - 1] === "--review";
+if (review) argv.pop();
 
 if (argv[0] === "--print-branches" && argv.length === 1) {
   let dev = gout(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]).replace(/^origin\//, "");
@@ -77,18 +236,24 @@ const readObj = (p: string): Record<string, unknown> | undefined => {
   }
 };
 // replace(p, text): rewrite p through a temp file beside it that takes p's mode, then rename over it; untouched on failure
+let writeErr: string | undefined; // the failed replace's error code, for its stopped line
 const replace = (p: string, text: string): boolean => {
   const t = `${p}.${process.pid}${Math.random().toString(36).slice(2, 8)}`;
+  writeErr = undefined;
   try {
     fs.writeFileSync(t, text, { flag: "wx" });
     fs.chmodSync(t, fs.statSync(p).mode & 0o7777);
     fs.renameSync(t, p);
     return true;
-  } catch {
+  } catch (e) {
+    writeErr = (e as NodeJS.ErrnoException).code;
     fs.rmSync(t, { force: true });
     return false;
   }
 };
+// the sandbox refuses writes to .claude settings files (EROFS on Linux, EPERM on macOS): say so instead of a bare failure
+const sandboxed = (): string =>
+  writeErr === "EROFS" || writeErr === "EPERM" ? " (the sandbox protects .claude settings files: re-run /ak-init with the sandbox off for this step)" : "";
 
 // --- .gitignore: per-machine files are never committed; an existing file only gets lines appended ---
 const ignore = (line: string, probe: string): void => {
@@ -104,26 +269,37 @@ ignore(".agent-kit/state/", ".agent-kit/state/x.md");
 if (has("ak-startup")) ignore("docs/business/raw/", "docs/business/raw/x");
 ignore(".claude/worktrees/", ".claude/worktrees/x"); // agent worktrees (ak-git's default worktrees.root)
 
-// --- .agent-kit/config.json branchStrategy: the branches the user confirmed, added only when the key is absent ---
+// --- .agent-kit/config.json git.branches: the branches the user confirmed, merged into the git object, added only
+// when neither the new name nor the old branchStrategy sets a development branch ---
 if (devB) {
   const c = ".agent-kit/config.json";
   const cfg = isFile(c) ? readObj(c) : undefined;
-  if (!isFile(c)) out(`skipped ${c} branchStrategy (no ${c})\n`);
+  const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (!isFile(c)) out(`skipped ${c} git.branches (no ${c})\n`);
   else if (!cfg) {
-    out(`stopped ${c} is not a valid JSON object; add branchStrategy by hand\n`);
+    out(`stopped ${c} is not a valid JSON object; add git.branches by hand\n`);
     rc = 2;
-  } else if ("branchStrategy" in cfg) out(`skipped ${c} branchStrategy (present)\n`);
-  else {
-    const bs = { development: devB, ...(prodB ? { production: prodB } : {}) };
+  } else if ("branchStrategy" in cfg /* the old name */ || (isObj(cfg.git) && isObj(cfg.git.branches) && "development" in cfg.git.branches))
+    out(`skipped ${c} git.branches (present)\n`);
+  else if (cfg.git !== undefined && !isObj(cfg.git)) {
+    out(`stopped ${c} git is not an object; add git.branches by hand\n`);
+    rc = 2;
+  } else {
+    const git = (cfg.git ?? {}) as Record<string, unknown>;
+    const old = isObj(git.branches) ? git.branches : {};
+    const bs = { ...old, development: devB, ...(prodB ? { production: prodB } : {}) };
     try {
-      fs.writeFileSync(c, pretty({ ...cfg, branchStrategy: bs })); // in place: the file keeps its mode
-      out(`merged ${c} branchStrategy ${JSON.stringify(bs)}\n`);
+      fs.writeFileSync(c, pretty({ ...cfg, git: { ...git, branches: bs } })); // in place: the file keeps its mode
+      out(`merged ${c} git.branches ${JSON.stringify(bs)}\n`);
     } catch {
-      out(`stopped ${c} branchStrategy: write failed\n`);
+      out(`stopped ${c} git.branches: write failed\n`);
       rc = 2;
     }
   }
 }
+
+// --- dependency audit (--audit): the ak-git template and the qualityGates.ci check, added only ---
+if (audit.mode) rc = Math.max(rc, applyAudit(audit.mode, audit.js, audit.ci, devB));
 
 // --- .claude/settings.json: the defaults merged under the existing values (the project's values win) ---
 const s = ".claude/settings.json";
@@ -163,7 +339,7 @@ if (!fs.existsSync(s)) {
   if (!replace(s, pretty(merged))) {
     valid = false;
     rc = 2;
-    out(`stopped ${s} merge failed; file left as it was\n`);
+    out(`stopped ${s} merge failed; file left as it was${sandboxed()}\n`);
   } else {
     sj = merged;
     let m = `merged ${s} (added: ${added || "nothing"})`;
@@ -184,7 +360,7 @@ if (valid && sj) {
     sj = next;
     out(`merged ${s} attribution ${a}${old ? ` (was ${old})` : ""}\n`);
   } else {
-    out(`stopped ${s} attribution: write failed\n`);
+    out(`stopped ${s} attribution: write failed${sandboxed()}\n`);
     rc = 2;
   }
   if (has("ak-spec")) {
@@ -197,7 +373,7 @@ if (valid && sj) {
     else if (okPerms && Array.isArray(list) && replace(s, pretty({ ...sj, permissions: { ...(isObj(perms) ? perms : {}), deny: [...list, r] } }))) {
       out(`merged ${s} permissions.deny +${r}\n`);
     } else {
-      out(`stopped ${s} permissions.deny is not a list; add ${r} by hand\n`);
+      out(`stopped ${s} permissions.deny is not a list; add ${r} by hand${sandboxed()}\n`);
       rc = 2;
     }
   }
@@ -213,6 +389,16 @@ if (has("ak-spec")) {
   }
 }
 
+// --- REVIEW.md: created on --review when the probe offers it; otherwise one skipped line naming why ---
+const rv = reviewProbe();
+if (rv.kind === "offer" && review) {
+  for (const l of rv.left) out(`${l}\n`);
+  out(`${writeReview(renderReview(rv.ok))}\n`);
+} else {
+  const why: Record<string, string> = { offer: "declined", exists: "exists", none: "no review.pathChecklists", "all-missing": `no usable checklist: ${rv.names.join(", ")}` };
+  out(`skipped REVIEW.md (${why[rv.kind]})\n`);
+}
+
 // --- CLAUDE.md context imports: every agent that loads CLAUDE.md (main session, subagents, workflow agents)
 // gets the product, stack and constitution; a line already in CLAUDE.md or .claude/CLAUDE.md is never repeated ---
 const head = "## agent-kit context imports"; // the block's marker: a visible heading, since Claude Code drops HTML comments
@@ -222,10 +408,13 @@ const eol = isFile("CLAUDE.md") && fs.readFileSync("CLAUDE.md", "utf8").includes
 const imports = ["@.agent-kit/product.md", "@.agent-kit/stack.md", ...(isFile("docs/constitution.md") ? ["@docs/constitution.md"] : [])];
 const known = new Set([...fileLines("CLAUDE.md"), ...fileLines(".claude/CLAUDE.md")]);
 const rule = "Memory: every memory written while working on this project goes into this project's memory folder, even from a session started elsewhere; never point autoMemoryDirectory at a folder shared by several projects.";
-const addRule = ![...known].some((l) => l.trim().replace(/^[-*+] /, "") === rule); // any bullet marker, any indent
+// the REVIEW.md pointer, only while REVIEW.md is there (a file or a link): a pointer, never an @REVIEW.md import
+const pointer = "Reviews, `/code-review` included, follow `REVIEW.md` at the repository root.";
+const notes: [string, string][] = [[rule, "rule"], ...(fs.lstatSync("REVIEW.md", { throwIfNoEntry: false }) ? [[pointer, "review"] as [string, string]] : [])];
+const addNotes = notes.filter(([n]) => ![...known].some((l) => l.trim().replace(/^[-*+] /, "") === n)); // any bullet marker, any indent
 const add = imports.filter((l) => !known.has(l));
-const shown = `+${[...(addRule ? ["rule"] : []), ...add].join(" ")}`;
-const body = [...(addRule ? [rule, ""] : []), ...add]; // the rule sits between the heading and the imports
+const shown = `+${[addNotes.map(([, t]) => t).join(" +"), ...add].filter(Boolean).join(" ")}`; // "+rule +review @…"
+const body = [...addNotes.flatMap(([n]) => [n, ""]), ...add]; // the notes sit between the heading and the imports
 if (!body.length) out("skipped CLAUDE.md context imports (present)\n");
 else if (fileLines("CLAUDE.md").includes(head)) { // the block is there: the new lines go above its first import
   let blk = false, done = false;

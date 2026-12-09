@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### Removed
+
+- The Windows-only paths of the hooks, the bins and the shared `src/lib.ts`: the drive-letter conversion before file
+  access, the PATHEXT lookup, the `.cmd` start through `cmd.exe`, the Git Bash search and the netstat/PowerShell
+  process source (`AK_PROC_SOURCE=win`). Linux and macOS behave as before.
+- `ak-memory remove` and `rewrite` no longer copy the memory files and `MEMORY.md` into `<folder>/.backups/` first.
+- `ak-doctor` no longer warns about the size of `CLAUDE.md` or the files it imports (`context import size`).
+- agent-kit supports Linux and macOS: `ak-doctor` checks their requirements and install hints only.
+- `skills.providers`: it never had an effect; `/kit-doctor` says to remove it.
+- `ak-doctor`'s `team overrides` and `tech-audit folder` lines: the `.claude/teams/` and `docs/audit/` moves they announced had their release.
+- `ak-doctor`'s WSL 2 launcher check on the `bash` line, and the Windows-only paths of the bins and `vet-scan.mts` (PATHEXT lookup, `.cmd` start through `cmd.exe`, CRLF `jq` output).
+
+### Deprecated
+
+- `protectedBranches`, `branchStrategy`, `iUseOrca`, `contextBudgets`, `AK_FILE`: read with a doctor warning until the next release.
+- `/aside`: until the next release, each answer opens with a line naming Claude Code's `/btw` (press `f` in it for a question that needs files read).
+
+### Added
+
+- `clarify-first`: a question that blocks stories of a pipeline change is its own heading in `clarifications.md`
+  with `Blocks: US-n (AC-n.m), …` and `State: open` lines in `clarifications.md`; its answer is `Answer <date>: …` with `State: answered`.
+- `ak-doctor` `branch guard` line: when the config protects a branch and ak-git's `ak-branch-guard` is on PATH, runs `ak-branch-guard status`; `ok`, or a `warn` naming what is missing, stale or foreign with the fix `ak-branch-guard install`. No protected branch or no `ak-branch-guard`: no line.
+- `ak-switch`, `ak-doctor` and `ak-config --explain` know the new `hooks.weakenedTests` switch (`"off"`, `"on"`, `"strict"`) and the `qualityGates.testFiles` key.
+- `/kit-doctor`: `config files`, `god mode` (a warning whenever godMode is on, naming its file), `hook switches` (invalid values, old `HOOK_*` env entries, saved `/config` options, each with its complete fix) and `old config names` lines.
+- `ak-doctor` checks `context imports` (warns with the exact lines to add when one is missing).
+- `ak-doctor` required tools, each with the install command for this OS (Linux, macOS):
+  `bash >= 4.4`, `git present`, `perl present`, `readlink -f works` (kit scripts and the sensitive-files
+  guard's symlink check use it), `gh present` and `ripgrep present` (warn: the vet scans need the `rg` binary;
+  Claude Code's own `rg` shell function is not exported to scripts). `/ak-init` shows missing tools first.
+- `ak-doctor` "working branch" line: the branch the kit takes and where from; warns when there is no `branchStrategy` and `protectedBranches` names another branch first. "python3 present" line (warn; `/reflect` and `/context-audit` run it), also under `--tools`.
+- `loop-check` covers `/goal`, `/schedule` and the `/steward` and `/ship` watches: where each loop's exit, must-not list, cap, judge and end state go; one question with a rewritten one-line `/goal` when items are missing; a scheduled task's prompt says never merge; a loop that would merge is refused; a watch gets no question.
+- `/ak-init` offers a root `REVIEW.md` built from `review.pathChecklists` (written once by `ak-init-apply --review`, never rewritten; each checklist must be a regular file inside the repository that git tracks) and adds a pointer line to it in `CLAUDE.md`; `ak-init-apply --print-review` says whether it is offered.
+
+### Changed
+
+- `src/lib.ts` synced: the kit knows the config key `git.ciApp` (ak-git `ak-forge`'s GitHub App for CI calls).
+- `src/lib.ts` synced: the kit knows the config keys `git.ciWorkflow` (default `ci.yml`) and `git.ciHostedOverflow`,
+  read by ak-git's `ak-branch-ci`. Nothing changes in this plugin.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.unattendedMerge` switch.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- `ak-doctor`'s marketplace hint, `/kit-issue` and `/ak-init` name the public repository's new address, `ivan-ii-tech-digital/agent-kit`.
+- `src/lib.ts` synced: `runHooks()` skips the checks marked `gate` while the kit config sets `"godMode": true`.
+- `ak-doctor` knows the `godMode` config key (no unknown-key warning).
+- `reflect` and `ak-doctor` no longer cite internal kit documents (a wording change, no behaviour change).
+
+### Behavior
+
+- `loop-check` sets no round cap: a loop fixes until its exit check passes and stops early only when no progress is
+  possible (the same failure with nothing new to try, a run that cannot start, a missing tool), in the blocked end
+  state with `blocked_reason: no-progress` (renamed from `retry-cap`, which still reads the same); a time, turn or
+  token budget applies only when you set one. A `/goal` composed with defaults ends with
+  `or stop when no progress is possible (…)` instead of `or stop after 20 turns`, and the all-set line reads
+  `(exit, must-not, stop, judge, end state)`.
+- `/ak-init` asks one more question when the profile protects a branch and ak-git's `ak-branch-guard` is on PATH: install the git hooks that keep protected branches protected when the Claude Code guards are off (god mode, another tool, a plain terminal); on yes it runs `ak-branch-guard install`.
+- The context-limit warning past `context.warnTokens` in an unattended run (`AK_UNATTENDED=on`): save at once (the `ak-state save` steps), commit and push the work on its branch, then report the state file name to whoever started the run (`SendMessage`, or a subagent's final reply); no `/reflect` offer. The stop past `context.stopTokens` is unchanged.
+- `/ak-resume` in an unattended run (`AK_UNATTENDED=on`): reads the state file before it changes anything and goes on with the next step without stopping for the reply or a go; its final message names each listed approach it tried again, with why the earlier reason no longer holds. While the state file holds open questions it stops instead, ending with `blocked: open questions` and the questions.
+- `/kit-doctor`, `/kit-issue`, `/ak-save`, `/ak-resume` and `/ak-status` are model-invocable: the agent runs one when you ask in plain words ("report this to the kit", "save where we are"); each description opens with "Use when the user asks…", so none fires on its own. `/reflect`, `/memory-hygiene`, `/ak-init`, `/kit-update` and `/aside` stay user-only.
+- `/ak-init` asks a new `Audit` question when the project has a root lockfile and no dependency audit: it copies the audit workflow (GitHub) or job (GitLab) and adds the `audit` check, recommended first; `Skip` writes nothing. Re-run `/ak-init` on a configured project to get the question. Step 1 now asks in calls of at most 4 questions. `ak-init-apply --print-audit` and `--audit` do the detection and the writes.
+- `ak-switch` lists and sets `hooks.*` in `.agent-kit/config.local.json` (you, this project); it applies from the next tool call and needs no `claude` CLI. An old option id (`hook_careful`) maps to its new keys.
+- `/ak-init` writes `git.branches`, never an old name.
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level; outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+- `src/lib.ts` gains `gitBash()` (a command string or a non-node bin runs in `AK_BASH`, else bash) and `startTime()`; the bash `hooks/_lib.sh` is gone.
+
+### Fixed
+
+- README: the config-keys line checks lib's `KEYS` (no `data/config-keys.json`), and `/memory-hygiene` removals make no backup.
+- `ak-doctor`'s branch-guard line names a `broken` hook (one `ak-branch-guard status` started and saw fail) with its error, says the hooks cannot run and gives that error as the fix, not `ak-branch-guard install`.
+- `ak-doctor`'s branch-guard line names a `replaced` hook too, and for a hook the guard did not write says to run `ak-branch-guard install`, which now keeps that hook and runs it after the guard's check (it no longer refuses it).
+- With a `directory` marketplace (the kit checkout), `ak-doctor` and `/kit-update` look at the plugin code sessions
+  load, the checkout, instead of the stale `installPath` cache copy: `hooks load` runs the checkout's ak-guard, and
+  `kit plugins current` and `/kit-update` say the plugins load in place, as current as that checkout, and update
+  nothing.
+- `src/lib.ts` synced: a new `items()` export (jq's `.[]?`).
+- A CRLF `CLAUDE.md` no longer gets the context imports block again on every
+  `/ak-init` run, and `ak-doctor`'s `context imports` line reads its lines; lines `ak-init-apply` adds keep CRLF.
+- `ak-doctor` warns `python3 present` when `python3` does not run (`/reflect` and `/context-audit` need it), with the install line per OS; it is one of the `--tools` lines.
+- `ak-init-apply` names the sandbox when it refuses a `.claude/settings.json` write, instead of a bare "merge failed".
+
 ## 0.2.0 (2026-12-02)
 
 ### Added

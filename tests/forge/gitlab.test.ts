@@ -4,7 +4,7 @@
 // key: <arg1>_<arg2>, for api api_<last argument>, every character outside [A-Za-z0-9._-] turned into _.
 // Covers pr view's mapping (state, mergeState per detailed_merge_status, blockedBy, crossRepo, mergeCommit), ref forms
 // (!n, MR URLs of this project only), pr checks' bucket per job status and pagination, pr create (body on stdin,
-// squash flag per squash_option and --no-squash), pr list / edit, me, run rerun / log / list, comments, diff
+// squash flag per squash_option and --no-squash), pr list / edit, me, run rerun / log / list / cancel, comments, diff
 // --name-only, project, the attribution refusal, and pr merge per merge method x squash option with the commit scan.
 // Each case runs when the file loads; one test() per assertion reports it.
 import { test } from "node:test";
@@ -233,6 +233,19 @@ w("out.mr_create", "https://gitlab.com/acme/widget/-/merge_requests/41\n");
 ak(["pr", "create", "--base", "develop", "--head", "feat/x", "--title-file", "t", "--body-file", "b", "--no-squash"]);
 check("pr create --no-squash on default_on", "0 --squash-before-merge=false", `${res.rc} ${/--squash-before-merge=[a-z]*/.exec(logLines()[1] ?? "")?.[0] ?? ""}`);
 fresh();
+w("t", "feat: z\n"); w("b", "line1\n"); w(API, '{"squash_option":"default_off"}\n');
+w("out.mr_create", "https://gitlab.com/acme/widget/-/merge_requests/44\n");
+ak(["pr", "create", "--base", "develop", "--head", "feat/x", "--title-file", "t", "--body-file", "b", "--draft"]);
+check("pr create --draft: glab mr create --draft", `0 ${q("mr", "create", ...R, "-H", "gitlab.com/acme/widget", "--source-branch", "feat/x", "--target-branch", "develop", "--title", "feat: z", "--description-file", "-", "--yes", "--push=false", "--remove-source-branch=false", "--draft")}`,
+  `${res.rc} ${logLines()[1]}`);
+check("pr create --draft: number from the printed URL", '{"number":44,"url":"https://gitlab.com/acme/widget/-/merge_requests/44"}', res.out);
+for (const ref of ["5", "!5", "https://gitlab.com/acme/widget/-/merge_requests/5"]) {
+  fresh(); ak(["pr", "ready", ref]);
+  check(`pr ready ${ref}: glab mr update --ready, nothing on stdout`, `0 ${q("mr", "update", "5", ...R, "--ready")} `, `${res.rc} ${log()} ${res.out}`);
+}
+fresh(); w("err.mr_update", "ERROR\n\n  404 Not Found\n"); w("rc.mr_update", "1"); ak(["pr", "ready", "5"]);
+check("pr ready: a failing glab is exit 1 with its line", "1 ak-forge: 404 Not Found", `${res.rc} ${res.err}`);
+fresh();
 w("t", "feat: z\n"); w("b", "body\n\nCo-authored-by: a <a@b>\n");
 ak(["pr", "create", "--base", "develop", "--head", "feat/x", "--title-file", "t", "--body-file", "b"]);
 check("attribution in the pr create body: exit 2, glab not called", "2 0", `${res.rc} ${calls()}`);
@@ -276,6 +289,8 @@ fresh(); ak(["run", "rerun", "901"]);
 check("run rerun: one job", `0 ${q("ci", "retry", "901", ...R)}`, `${res.rc} ${log()}`);
 fresh(); w("out.api_projects_acme_2Fwidget_jobs_901", '{"pipeline":{"id":77}}\n'); ak(["run", "rerun", "901", "--failed"]);
 check("run rerun --failed: retries the job's pipeline", `0 ${q("api", "--hostname", "gitlab.com", `${P}/jobs/901`)}\n${q("api", "--hostname", "gitlab.com", "-X", "POST", `${P}/pipelines/77/retry`)}`, `${res.rc} ${log()}`);
+fresh(); ak(["run", "cancel", "77"]);
+check("run cancel: cancels the pipeline", `0 ${q("api", "--hostname", "gitlab.com", "-X", "POST", `${P}/pipelines/77/cancel`)}`, `${res.rc} ${log()}`);
 fresh(); w("out.api_projects_acme_2Fwidget_jobs_901_trace", Array.from({ length: 200 }, (_, i) => i + 1).join("\n") + "\n"); ak(["run", "log", "901"]);
 {
   const ls = res.out.split("\n");
@@ -286,12 +301,33 @@ w("out.ci_list", '[{"id":7,"status":"failed","web_url":"u","ref":"develop"},{"id
 ak(["run", "list", "--branch", "develop", "--limit", "3"]);
 check("run list: glab args", q("ci", "list", ...R, "--ref", "develop", "-P", "3", "-F", "json"), log());
 check("run list: normalised", '[{"id":"7","name":"pipeline","status":"completed","conclusion":"failure","url":"u"},{"id":"8","name":"pipeline","status":"in_progress","conclusion":null,"url":"u"},{"id":"9","name":"nightly","status":"completed","conclusion":"cancelled","url":"u"},{"id":"10","name":"pipeline","status":"completed","conclusion":"success","url":"u"}]', res.out);
+fresh();
+w("out.ci_list", "[]\n");
+ak(["run", "list", "--branch", "develop", "--manual"]);
+check("run list --manual: only source api pipelines", q("ci", "list", ...R, "--ref", "develop", "--source", "api", "-P", "20", "-F", "json"), log());
 
-// workflow run and run watch: GitHub only (GitLab has no named workflow to dispatch or run to watch by id the same way)
-for (const a of [["workflow", "run", "ci.yml"], ["run", "watch", "7"]]) {
+// run watch: GitHub only; workflow run: a new pipeline on --ref (no -f inputs, no named workflow)
+for (const a of [["runners"], ["run", "active", "ci.yml"], ["run", "notes", "7"]]) {
   fresh(); ak(a);
-  check(`${a.slice(0, 2).join(" ")} on GitLab: exit 64, GitHub only, glab not called`, `64 ak-forge: ${a.slice(0, 2).join(" ")} is GitHub only 0`, `${res.rc} ${res.err} ${calls()}`);
+  check(`${a.slice(0, 2).join(" ")} on GitLab: exit 64, GitHub only, glab not called`, `64 ak-forge: ${a[0] === "runners" ? "runners" : a.slice(0, 2).join(" ")} is GitHub only 0`, `${res.rc} ${res.err} ${calls()}`);
 }
+fresh(); ak(["rate"]);
+check("rate on GitLab: nulls, glab not called", '0 {"remaining":null,"reset":null} 0', `${res.rc} ${res.out} ${calls()}`);
+fresh(); ak(["run", "watch", "7"]);
+check("run watch on GitLab: exit 64, GitHub only, glab not called", "64 ak-forge: run watch is GitHub only 0", `${res.rc} ${res.err} ${calls()}`);
+for (const a of [["workflow", "run", "ci.yml"], ["workflow", "run", "ci.yml", "--ref", "b", "-f", "k=v"]]) {
+  fresh(); ak(a);
+  check(`${a.join(" ")} on GitLab: exit 64, glab not called`, "64 ak-forge: workflow run on GitLab takes --ref and no -f 0", `${res.rc} ${res.err} ${calls()}`);
+}
+fresh();
+w("out.api_projects_acme_2Fwidget_pipeline_ref_feat_2Fx", '{"id":77,"web_url":"https://gitlab.com/acme/widget/-/pipelines/77"}\n');
+ak(["workflow", "run", "ci.yml", "--ref", "feat/x"]);
+check("workflow run --ref: a pipeline on the branch", `0 {"id":"77","url":"https://gitlab.com/acme/widget/-/pipelines/77"} ${q("api", "--hostname", "gitlab.com", "-X", "POST", `${P}/pipeline?ref=feat%2Fx`)}`, `${res.rc} ${res.out} ${log()}`);
+fresh();
+w("out.api_projects_acme_2Fwidget_pipelines_77", '{"id":77,"status":"failed","web_url":"u","sha":"abc"}\n');
+w("out.api_projects_acme_2Fwidget_pipelines_77_jobs_per_page_100", '[{"id":1,"name":"t","status":"failed","allow_failure":false,"web_url":"j1","started_at":"2026-01-01T00:00:00Z"},{"id":2,"name":"l","status":"failed","allow_failure":true,"web_url":"j2","started_at":null},{"id":3,"name":"r","status":"running","web_url":"j3","started_at":"2026-01-01T00:00:00Z"}]\n');
+ak(["run", "view", "77"]);
+check("run view: the pipeline and its jobs, an allowed failure neutral", '{"id":"77","status":"completed","conclusion":"failure","url":"u","headSha":"abc","jobs":[{"id":1,"name":"t","conclusion":"failure","url":"j1","started":true},{"id":2,"name":"l","conclusion":"neutral","url":"j2","started":false},{"id":3,"name":"r","conclusion":null,"url":"j3","started":true}]}', res.out);
 
 // comments, diff, checkout, project
 fresh();

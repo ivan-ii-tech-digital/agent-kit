@@ -1,0 +1,16 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "ak-switch refuses an unknown name itself",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "ak-switch careful off"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

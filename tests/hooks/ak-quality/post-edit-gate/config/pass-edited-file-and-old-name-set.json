@@ -1,0 +1,28 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/post-edit-gate.ts",
+  "description": "AK_EDITED_FILE and AK_FILE both hold the edited file's absolute path",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "qualityGates": {
+      "postEdit": [
+        {
+          "name": "names",
+          "filePattern": "*.sh",
+          "run": "case \"$AK_EDITED_FILE\" in /*/x.sh) ;; *) echo not-absolute; exit 1;; esac; test \"$AK_EDITED_FILE\" = \"$AK_FILE\" || { echo names-differ; exit 1; }",
+          "mode": "block"
+        }
+      ]
+    }
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/x.sh"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

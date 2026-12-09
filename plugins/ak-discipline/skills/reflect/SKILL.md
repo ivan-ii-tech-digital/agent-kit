@@ -109,7 +109,7 @@ Which sessions a run reads:
 3. **Extracts.** `mkdir -p <scratchpad>/reflect-deep`, then for each listed session
    `X <path> --facets --out <scratchpad>/reflect-deep/<id>.md`, plus `--after <since>` when its since column is
    not `-` (only the records after the cut). Run them in parallel, at most
-   `${AK_PARALLEL_JOBS:-$(( $(nproc) > 1 ? $(nproc) / 2 : 1 ))}` at a time (constitution XI), for example
+   `${AK_PARALLEL_JOBS:-$(( $(nproc) > 1 ? $(nproc) / 2 : 1 ))}` at a time, for example
    through `xargs -P`.
 4. **Readers.** Pack the extracts as `readers` counts them (listing order, at most 150,000 characters a
    batch) and spawn one reader per batch, all in one message: subagents with `model: "opus"` (a judgement
@@ -136,7 +136,7 @@ Which sessions a run reads:
    finding, `id` the next integer, status `proposed`. Two matches: keep the older id and fold the other into
    it. "Seen in" and "came back" count only session ids not yet in that finding's `sessions`. By status:
    - `applied`: find the fix commit when `commit` is empty, the first commit on the development branch
-     (`branchStrategy.development`, else `origin/HEAD`'s branch, else `protectedBranches[0]`, else `main`, `config.local.json` merged) that
+     (`git.branches.development`, else `origin/HEAD`'s branch, else the first `git.branches.protected` name, else `main`, `config.local.json` merged) that
      changed the root file after the `applied` date (`git log --reverse --format='%H %cI' --since=<applied>
      <branch> -- <root file> | head -1`), and record it; a session that started after that commit is **came
      back after the fix**, an older one "before the fix landed", and with no such commit yet "fix not shipped

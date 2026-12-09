@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Tried, did not work: upgrading jose to v5 broke the build with ERR_REQUIRE_ESM.\n\nblocked: open questions\n1. Drop Node 18 support?"}]}}

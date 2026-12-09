@@ -170,11 +170,11 @@ rm(stack, d.p("src"), d.p(".github"));
 d.has("no postEdit entries are ok", "ok  postEdit entries — none checks more than the edited file");
 json(config, { qualityGates: { postEdit: [{ name: "tsc", run: "npx tsc --noEmit" }, { name: "lint", run: 'eslint "$AK_FILE"' }] } });
 d.out = d.run();
-d.has("a whole-project postEdit run warns, a per-file one does not", "warn  postEdit entries — qualityGates.postEdit run(s) that never name $AK_FILE check more than the edited file after every edit: tsc; make");
+d.has("a whole-project postEdit run warns, a per-file one does not", "warn  postEdit entries — qualityGates.postEdit run(s) that never name $AK_EDITED_FILE check more than the edited file after every edit: tsc; make");
 w(config, "{}\n");
 
 // Context imports: no CLAUDE.md warns with the lines to add; the block present is ok; a docs/constitution.md
-// that CLAUDE.md does not import warns; an imported file over 200 lines warns with its size.
+// that CLAUDE.md does not import warns; a large CLAUDE.md or imported file produces no size line.
 d.has("no CLAUDE.md: context imports warn with the lines", "warn  context imports — add these lines to CLAUDE.md, each on its own line, so every agent loads the project context (/ak-init does it): @.agent-kit/product.md @.agent-kit/stack.md");
 w(d.p("CLAUDE.md"), "# Proj\n\n@.agent-kit/product.md\n@.agent-kit/stack.md\n");
 d.out = d.run();
@@ -185,14 +185,13 @@ d.out = d.run();
 d.has("context imports in a CRLF CLAUDE.md are ok", "ok  context imports — CLAUDE.md imports @.agent-kit/product.md @.agent-kit/stack.md");
 w(d.p("CLAUDE.md"), "# Proj\n\n@.agent-kit/product.md\n@.agent-kit/stack.md\n");
 d.out = d.run();
-check("small imports: no size line", !d.out.includes("context import size"), "context import size warned for small files");
 md(proj, "docs");
-w(d.p("docs/constitution.md"), Array.from({ length: 201 }, (_, i) => `${i + 1}\n`).join(""));
+w(d.p("docs/constitution.md"), Array.from({ length: 400 }, (_, i) => `${i + 1}\n`).join(""));
 d.out = d.run();
 d.has("unimported constitution warns", "(/ak-init does it): @docs/constitution.md");
-appendFileSync(d.p("CLAUDE.md"), "@docs/constitution.md\n");
+appendFileSync(d.p("CLAUDE.md"), "@docs/constitution.md\n" + "x\n".repeat(400));
 d.out = d.run();
-d.has("large import warns with its size", "warn  context import size — docs/constitution.md (201 lines) over 200 lines, loaded into every session");
+check("a large CLAUDE.md and import: no size line", !/size|lines, loaded/.test(d.out.split("\n").filter((l) => l.includes("context import")).join("\n")), "a size line appeared");
 rm(d.p("CLAUDE.md"), d.p("docs"));
 
 // Unattended git never prompts and keeps the user's own ssh command: a fake ssh logs its env and args, then fails.
@@ -219,4 +218,93 @@ check("ak-create-feature-branch fetch: no prompt, BatchMode appended", log().inc
 // context-imports run).
 for (const t of ["gitleaks"]) {
   check(`no ${t} line outside the kit checkout`, !d.out.includes(`${t} present`), `${t} line outside the kit checkout`);
+}
+
+// The config section: config files, god mode, hook switches and old config names (the HOOK_* and option values of the
+// shell running the tests are cleared, so only what each case sets counts).
+{
+  const c = new Doc();
+  const noKitEnv = Object.fromEntries(Object.keys(process.env).filter((k) => /^(HOOK_|CLAUDE_PLUGIN_OPTION_HOOK_)/.test(k)).map((k) => [k, undefined]));
+  const run = (extra: Record<string, string | undefined> = {}, cwd = c.proj) => (c.out = c.run([], { ...noKitEnv, ...extra }, cwd));
+  const cfgFile = c.p(".agent-kit/config.json");
+  const local = c.p(".agent-kit/config.local.json");
+  json(cfgFile, { hooks: { destructiveCommands: "strict" } });
+  run();
+  c.has("config files: ok names the files read and points to --explain last", "ok  config files — kit default + .agent-kit/config.json; ak-config --explain shows every value and its source");
+  c.has("god mode: ok off", "ok  god mode — off");
+  c.has("hook switches: ok when every switch is in .agent-kit/ or the kit default", "ok  hook switches — every hook switch is set in .agent-kit/ or by the kit default");
+  c.has("old config names: ok none", "ok  old config names — none");
+  w(cfgFile, '{"t": sk-secretvalue}\n');
+  run();
+  c.has("config files: a broken file is missing", "missing  config files — .agent-kit/config.json is not valid JSON: until it is fixed the kit ignores this file and uses the kit default and the other file");
+  check("config files: never the file's text", !c.out.includes("sk-secretvalue"), c.out);
+  json(cfgFile, {});
+  json(local, { godMode: true });
+  run();
+  c.has("god mode: warn for a local value names you", 'warn  god mode — "godMode": true in .agent-kit/config.local.json: every kit guard and check that denies, asks or blocks is off for you on this machine, agents included; set it to false or remove it to turn them back on');
+  check("god mode: the exit code is unchanged by the warning", !/^missing {2}god mode/m.test(c.out), c.out);
+  rm(local);
+  json(cfgFile, { godMode: true, protectedBranches: ["main"], skills: { providers: { x: "y" } } });
+  run();
+  c.has("god mode: a committed value names everyone", "is off for everyone using this project, agents included");
+  check("config keys: godMode and old names are known", !/unknown key (godMode|protectedBranches)/.test(c.out), c.out);
+  c.has("old config names: an old key", "warn  old config names — .agent-kit/config.json: protectedBranches is now git.branches.protected; the old name works until the next release");
+  c.has("old config names: skills.providers is removed", "warn  old config names — .agent-kit/config.json: skills.providers is no longer read (it never had an effect); remove it");
+  json(cfgFile, { protectedBranches: ["main"], git: { branches: { protected: ["main", "*"] } } });
+  run();
+  c.has("old config names: an old key beside its new one is ignored", "warn  old config names — .agent-kit/config.json: protectedBranches is ignored because git.branches.protected is also set; remove protectedBranches");
+  c.has("protected branches: an entry of only * under the new name warns", "warn  protected branches — .agent-kit/config.json: a git.branches.protected entry is only *");
+  json(cfgFile, { git: { branches: { protected: ["main"] } } });
+  json(local, { git: null });
+  run();
+  c.has("a null git group is named as ignored", "warn  old config names — .agent-kit/config.local.json: git is null, not an object; it is ignored and the lower layer's git applies");
+  json(local, { hooks: null });
+  run();
+  c.has("hook switches: a null hooks group", "warn  hook switches — hooks is null in .agent-kit/config.local.json");
+  json(cfgFile, { hooks: { destructiveCommands: "strict", sensitiveFiles: "on" } });
+  json(local, { hooks: { destructiveCommands: false, sensitiveFiles: "off" } });
+  run();
+  c.has("hook switches: an invalid file value names the accepted values and what applies", 'warn  hook switches — hooks.destructiveCommands is false in .agent-kit/config.local.json: use "off", "on" or "strict"; until then "strict" from .agent-kit/config.json applies');
+  c.has("hook switches: sensitiveFiles off names allowSensitiveFiles", 'hooks.sensitiveFiles is "off" in .agent-kit/config.local.json: use "on" or "strict"; to let agents read and edit secret files set "guardrails": { "allowSensitiveFiles": true }');
+  rm(local);
+  json(cfgFile, {});
+  run({ HOOK_CAREFUL_STRICT: "on" });
+  c.has("hook switches: an old env name gives one complete fragment with both keys", 'warn  hook switches — HOOK_CAREFUL_STRICT=on in shell env is an old name: write "hooks": { "destructiveCommands": "strict", "attribution": "on" } in .agent-kit/config.json (team) or config.local.json (you), and remove the env line; it works until the next release');
+  json(cfgFile, { hooks: { destructiveCommands: "on" } });
+  run({ HOOK_CAREFUL: "off" });
+  c.has("hook switches: an old env name beside the new one is ignored", "warn  hook switches — HOOK_CAREFUL in shell env is ignored because hooks.destructiveCommands is also set; remove HOOK_CAREFUL");
+  run({ HOOK_CAREFUL_STRICT: "on" });
+  c.has("hook switches: an old name half moved still sets the other key", 'HOOK_CAREFUL_STRICT=on in shell env is an old name (ignored for hooks.destructiveCommands, which is also set): write "hooks": { "attribution": "on" }');
+  json(cfgFile, {});
+  json(c.p(".claude/settings.json"), { env: { HOOK_POST_EDIT_CHECKS: "off", HOOK_SECRET_NOTICE: "maybe", GITHUB_TOKEN: "ghp_x" } });
+  run();
+  c.has("hook switches: a committed new-name env entry", 'warn  hook switches — HOOK_POST_EDIT_CHECKS=off in .claude/settings.json env sets this for everyone and is easy to miss: move it to "hooks": { "postEditChecks": "off" } in .agent-kit/config.json');
+  c.has("hook switches: an invalid env value names its file", 'warn  hook switches — HOOK_SECRET_NOTICE=maybe in .claude/settings.json env is not "off" or "on"; it is ignored');
+  check("hook switches: no other env entry is read", !/GITHUB_TOKEN|ghp_x/.test(c.out), c.out);
+  rm(c.p(".claude/settings.json"));
+  json(join(c.cfg, "settings.json"), { pluginConfigs: { "ak-guard@agent-kit": { options: { hook_careful: false, hook_dev_servers: true } } } });
+  run();
+  c.has("hook switches: a saved /config option", "warn  hook switches — the /config option hook_careful=false (ak-guard) is still read until the next release: run ak-switch destructiveCommands off to keep it for this project, or put HOOK_DESTRUCTIVE_COMMANDS=off in ~/.claude/settings.json env for every project");
+  check("hook switches: an option at its default is not named", !c.out.includes("hook_dev_servers"), c.out);
+  w(join(c.cfg, "settings.json"), "{}\n");
+  json(cfgFile, { qualityGates: { postEdit: [{ name: "a", filePattern: "*", run: 'eslint "$AK_FILE"' }, { name: "b", filePattern: "*", run: "eslint ${AK_FILE}" }, { name: "c", filePattern: "*", run: "eslint $AK_FILES" }, { name: "d", filePattern: "*", run: 'eslint "$AK_EDITED_FILE"' }] } });
+  run();
+  c.has("old config names: $AK_FILE in a postEdit run", 'warn  old config names — qualityGates.postEdit "a" reads AK_FILE: use AK_EDITED_FILE; AK_FILE is set until the next release');
+  c.has("old config names: ${AK_FILE} too", 'qualityGates.postEdit "b" reads AK_FILE');
+  check("old config names: $AK_FILES and $AK_EDITED_FILE are not AK_FILE", !/postEdit "(c|d)" reads AK_FILE/.test(c.out), c.out);
+  check("postEdit entries: AK_EDITED_FILE counts as per-file", !/never name \$AK_EDITED_FILE[^\n]*\bd\b/.test(c.out), c.out);
+  // above the repository; the primary checkout's local file
+  rm(cfgFile);
+  md(c.tmp, ".agent-kit");
+  json(join(c.tmp, ".agent-kit", "config.json"), { godMode: true });
+  run();
+  c.has("config files: a .agent-kit/ above the repository warns", `warn  config files — ${c.tmp}/.agent-kit/ sits above this repository and is no longer read; copy what you need into ${c.proj}/.agent-kit/config.json`);
+  check("a config above the repository turns nothing on", !c.out.includes("warn  god mode"), c.out);
+  rm(join(c.tmp, ".agent-kit"));
+  git(c.proj, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x");
+  git(c.proj, "worktree", "add", "-q", "-b", "w", c.at("wt"));
+  json(local, { godMode: true });
+  run({}, c.at("wt"));
+  c.has("config files: the primary checkout's local file is read", `ok  config files — this worktree has no .agent-kit/config.local.json; the primary checkout's (${c.proj}/.agent-kit/config.local.json) is read`);
+  c.has("god mode: from the primary checkout's file", `warn  god mode — "godMode": true in ${c.proj}/.agent-kit/config.local.json`);
 }

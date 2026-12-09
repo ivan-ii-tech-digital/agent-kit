@@ -1,0 +1,24 @@
+{
+  "hook": "plugins/ak-spec/src/hooks/phase0-reminder.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} commit -q --allow-empty -m x"
+  ],
+  "config": {
+    "spec": {
+      "fromCodeReminder": true
+    }
+  },
+  "payload": {
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "session_id": "s1",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "/spec.from-code",
+  "description": "godMode leaves the spec reminder running",
+  "localConfig": {
+    "godMode": true
+  }
+}

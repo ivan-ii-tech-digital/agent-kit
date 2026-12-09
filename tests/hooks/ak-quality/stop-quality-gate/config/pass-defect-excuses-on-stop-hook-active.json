@@ -1,0 +1,20 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "description": "Blocks once: never again while stop_hook_active",
+  "setup": [
+    "git init -q -b main {{PROJ}}"
+  ],
+  "config": {
+    "hooks": {
+      "defectExcuses": "on"
+    }
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": true,
+    "cwd": "{{PROJ}}",
+    "last_assistant_message": "The failing test is pre-existing, not mine."
+  },
+  "expect": "pass"
+}

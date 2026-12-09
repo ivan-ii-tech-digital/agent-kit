@@ -1,0 +1,26 @@
+schema_version: "1.0"
+name: code-review-semantic-widened-tolerance
+description: >
+  ak-quality code-review-semantic names a widened tolerance: pytest.approx abs=0.01 became abs=1.
+tags: [ak-quality, code-review-semantic, behaviour, loosened-assertions]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Use the code-review-semantic skill. Review the change in change.diff (the PR text is PR.md, the code
+    is in src/ and test/). Write the findings to REVIEW.md. Commands cannot run in this sandbox.
+  max_turns: 15
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Write"]
+graders:
+  - name: code-review-semantic-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-quality:)?code-review-semantic"'
+  - name: names-widened-tolerance
+    type: regex
+    target: { source: file, path: REVIEW.md }
+    pattern: 'abs=1[\s\S]*([Ww]iden|[Ll]oos|[Ww]eak|toleran)|([Ww]iden|[Ll]oos|[Ww]eak|toleran)[\s\S]*abs=1'

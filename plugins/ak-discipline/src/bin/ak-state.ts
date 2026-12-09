@@ -2,7 +2,7 @@
 // piece of work; <name> = the branch, "/" -> "-") and the open-work rows /ak-status shows.
 // Usage: ak-state path [<name>] | save [<name>] | check [<name>] | diff [<name>] | status [--offline]   (<name> defaults to the current branch)
 import * as fs from "node:fs";
-import { akConfig, at, branchMatch, devFallback, git, onPath, pretty, text } from "../lib.ts";
+import { akConfig, at, branches, branchMatch, git, onPath, pretty, text } from "../lib.ts";
 import { err, lines, out, runBinT, which } from "./_kit-common.ts";
 
 const USAGE =
@@ -121,9 +121,9 @@ _The first thing to do on resume, concrete enough to start without asking._
 
 _One line each: what is done — the evidence (command and its result, commit, file:line)._
 
-## Failed — do not retry
+## Tried, did not work
 
-_One line each: what was tried — why it failed. Resume shows this section first._
+_One line each: what was tried — why it did not work (the error, the condition). Resume shows this section first._
 
 ## Open questions
 
@@ -194,20 +194,17 @@ type Row = Record<string, unknown>;
 function status(): void {
   const offline = arg === "--offline";
   const cfg = akConfig(primary);
-  const cfgLine = (...k: string[]) => text(at(cfg, ...k)).split("\n")[0];
-  let dev = cfgLine("branchStrategy", "development");
-  dev ||= gout(["-C", primary, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]).replace(/^origin\//, "");
-  dev ||= devFallback(cfg) ?? "";
-  dev ||= "main";
+  const br = branches(cfg, primary);
+  const dev = br.development;
   let base = `origin/${dev}`;
   if (!gok(["rev-parse", "-q", "--verify", base])) base = dev;
   if (!gok(["rev-parse", "-q", "--verify", base])) base = "";
   // protected: never pushed to from /ak-status (the protected list and its globs, development and production,
   // main by default); listed as the local branches that match
-  const pb = at(cfg, "protectedBranches");
+  const pb = at(cfg, "git", "branches", "protected");
   const pbList = Array.isArray(pb) ? pb : pb !== null && typeof pb === "object" ? Object.values(pb) : [];
   const pats = [...pbList.filter((v) => v !== null && v !== false).flatMap((v) => text(v).split("\n")),
-    cfgLine("branchStrategy", "production") || "main", dev];
+    br.production, dev];
   const prot = lines(gout(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"])).filter((b) => branchMatch(b, pats));
   const cur = gout(["rev-parse", "--show-toplevel"]);
   let prs: Pr[] | null = null; // null = unknown; ref "#n" (GitHub PR) or "!n" (GitLab MR)

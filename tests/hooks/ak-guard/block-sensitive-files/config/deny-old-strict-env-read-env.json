@@ -1,0 +1,18 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "env": {
+    "HOOK_SENSITIVE_FILES_STRICT": "on"
+  },
+  "payload": {
+    "tool_name": "Read",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.env"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny"
+}

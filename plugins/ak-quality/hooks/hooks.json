@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/main.mjs", "PostToolUse", "record-edits"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/main.mjs", "PostToolUse", "record-edits", "weakened-tests"],
             "timeout": 10
           },
           {
@@ -28,6 +28,13 @@
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/main.mjs", "Stop", "stop-quality-gate"],
             "statusMessage": "Checking agent-kit stop gate results...",
             "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/main.mjs", "Stop", "weakened-tests"],
+            "statusMessage": "Checking for weakened tests...",
+            "timeout": 30
           }
         ]
       }

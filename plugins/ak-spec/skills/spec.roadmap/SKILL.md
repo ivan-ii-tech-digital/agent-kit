@@ -1,8 +1,7 @@
 ---
 name: spec.roadmap
-description: Plan the roadmap with the user as Product Owner — phases, epics, high-level requirements and change requests; status and check (archiving is /spec.archive).
-argument-hint: "[phase | req | epics | change | move | check] [<args>]"
-disable-model-invocation: true
+description: "Use when the user asks to plan or check the roadmap, with the user as Product Owner: phases, epics, high-level requirements and change requests; importing existing requirement documents (Markdown) as the roadmap; status, check, the split of a partly ready epic and answering the open blocking questions (archiving is /spec.archive)."
+argument-hint: "[phase | req | epics | change | import | move | split | answer | check] [<args>]"
 ---
 
 ## Request
@@ -14,7 +13,10 @@ $ARGUMENTS
 You are the **Product Owner** in this main session, with the user; spawn no agents. Read
 `<AK_TEAM>/teams/roles/product-owner.md` (`<AK_TEAM>` = `$(cd "$(dirname "$(command -v ak-resolve-team)")/.." && pwd)`,
 the ak-team plugin, where every kit role lives), then follow the `clarify-first` skill for every
-question: one question per message, decisions are the user's, an unknown stays an open question.
+question, with one change: each message asks exactly one question (one `Q` block, never a batch). A second point
+that comes up (who exactly, which variant) becomes an option of that question or waits for the next message, and the
+open list at the end holds only the questions already asked. Decisions are the user's; an unknown stays an open
+question.
 
 ## Route
 
@@ -23,18 +25,22 @@ The first word of the request picks the subcommand. Read only its reference file
 
 | Request              | `<sub>`   | Does                                                         |
 | -------------------- | --------- | ------------------------------------------------------------ |
-| (empty)              | `status`  | phases → epics → changes and their delivery state            |
+| (empty)              | `status`  | phases → epics → changes and their status                    |
 | `phase [<phase>]`    | `phase`   | start or edit a phase: goal, signals, exit criteria, assumptions |
 | `req <EP-n>`         | `req`     | an epic's Problem / Outcome lines and its `HR-n` lines       |
 | `epics [<phase>]`    | `epics`   | add or split epics; the ready check before `/spec.specify`   |
 | `change [<text>]`    | `change`  | intake of one change request or a batch                      |
+| `import <path>...`   | `import`  | existing Markdown requirement documents → phase, epics, HR lines |
 | `move <phase>`       | `move`    | finish, move on or drop the open items of a phase            |
+| `split <folder>`     | `split`   | a partly ready epic or change: the unready stories to a follow-up that `depends` on it |
+| `answer [<scope>]`   | `answer`  | the open blocking questions, one at a time: answer recorded, state flipped |
 | `check [--links]`    | `check`   | `ak-roadmap check` (full) or `--links` (structure)           |
 
 Anything else: show this table and ask which one.
 
-Phases are optional. Without `docs/phases/`, `status`, `change` and `check` work
-on `docs/changes/`; `phase`, `req`, `epics` and `move` say there is no phase yet and offer `phase`.
+Phases are optional. Without `docs/phases/`, `status`, `change`, `split`, `answer` and `check` work
+on `docs/changes/`; `phase`, `req`, `epics` and `move` say there is no phase yet and offer `phase`; `import`
+offers the first phase from its sources.
 
 ## Phase 0 (`source: code`)
 

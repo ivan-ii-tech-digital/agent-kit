@@ -9,6 +9,6 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "ask",
-  "reasonContains": "(ak-guard: careful-destructive-commands; HOOK_CAREFUL=off to disable)",
+  "reasonContains": "(ak-guard: careful-destructive-commands; hooks.destructiveCommands: \"off\" to disable)",
   "sweep": true
 }

@@ -13,5 +13,5 @@
   },
   "expect": "pass",
   "noContext": true,
-  "description": "kit config without spec.fromCodeReminder: silent (constitution II)"
+  "description": "kit config without spec.fromCodeReminder: silent"
 }

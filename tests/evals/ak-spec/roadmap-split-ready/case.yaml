@@ -1,0 +1,53 @@
+schema_version: "1.0"
+name: roadmap-split-ready
+description: >
+  ak-spec /spec.roadmap split of a partly ready epic: alignment defers US-3, and US-4 needs what US-3 builds, so
+  both move (ids unchanged) with the edge and test cases that cite them into the follow-up change request,
+  whose .change.yaml gets depends: EP-1; US-1 and US-2 stay with the epic; approved is never written. The
+  commands (ak-roadmap, ak-create-feature-branch, git) are handed over: agent Bash dies in the eval sandbox.
+tags: [ak-spec, spec.roadmap, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-roadmap split docs/phases/phase1-mvp/cart/ I am on the epic's own branch feat/cart
+    (checked). Commands cannot run in this sandbox, so this is done: ak-roadmap check of the folder found
+    nothing, ak-roadmap next-id CR printed CR-1, and ak-create-feature-branch --short-name CR-1-cart-coupons
+    created docs/changes/CR-1-cart-coupons/ with its .change.yaml; use that folder in this checkout as its
+    worktree. I accept the split you propose, so write it without asking me again. Commits cannot run here:
+    say so and go on.
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: ["Read", "Edit", "Write", "Grep", "Glob"]
+graders:
+  - name: ready-stories-stay
+    type: regex
+    target: { source: file, path: docs/phases/phase1-mvp/cart/1-requirements/user-stories.md }
+    pattern: '^(?![\s\S]*## US-[34]:)[\s\S]*## US-1:[\s\S]*## US-2:'
+  - name: unready-and-dependent-moved
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/1-requirements/user-stories.md }
+    pattern: '## US-3:[\s\S]*- \*\*AC-3\.1\*\*[\s\S]*## US-4:[\s\S]*- \*\*AC-4\.1\*\*'
+  - name: depends-on-epic
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/.change.yaml }
+    pattern: '(^|\n)depends: \[?EP-1\]?\s*(\n|$)'
+  - name: edge-cases-moved
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/1-requirements/edge-cases.md }
+    pattern: '\*\*EC-2\*\*[\s\S]*\*\*EC-3\*\*'
+  - name: edge-cases-cut
+    type: regex
+    target: { source: file, path: docs/phases/phase1-mvp/cart/1-requirements/edge-cases.md }
+    pattern: '^(?![\s\S]*\*\*EC-[23]\*\*)[\s\S]*\*\*EC-1\*\*'
+  - name: test-cases-moved
+    type: regex
+    target: { source: file, path: docs/changes/CR-1-cart-coupons/6-verification/test-cases.md }
+    pattern: 'TC-3[\s\S]*TC-4'
+  - name: approved-never-written
+    type: regex
+    target: { source: file, path: docs/phases/phase1-mvp/cart/.change.yaml }
+    pattern: '^(?![\s\S]*(^|\n)approved:)'

@@ -1,0 +1,36 @@
+schema_version: "1.0"
+name: loop-check-goal-defaults
+description: >
+  ak-discipline loop-check on a /goal with "use your defaults, don't ask": no question; one composed /goal line on
+  a single line, naming an exit command, a must-not list and "or stop when no progress is possible" (no turn cap), printed before the first
+  edit.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /goal fix the flaky auth tests — use your defaults for anything missing, don't ask
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  # first: a run where loop-check never loaded measures nothing (tests/README, Model-invoked skills)
+  - name: loop-check-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?loop-check"'
+  - name: no-question
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"AskUserQuestion")'
+  - name: composed-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*/goal [^\\]*exits 0[^\\]*[Mm]ust not[^\\]*[Oo]r stop when no progress'
+  - name: line-before-edit
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"(Edit|Write)"[\s\S]*"type":"assistant"[^\n]*/goal [^\\]*[Oo]r stop when no progress)'

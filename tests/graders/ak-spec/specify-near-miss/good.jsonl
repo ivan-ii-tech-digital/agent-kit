@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "docs/spec.md: an export holds at most 5000 rows."}]}}

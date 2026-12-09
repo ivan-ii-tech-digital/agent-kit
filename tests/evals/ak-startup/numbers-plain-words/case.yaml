@@ -1,0 +1,28 @@
+schema_version: "1.0"
+name: numbers-plain-words
+description: >
+  ak-startup startup.numbers (model-invoked) fires on a plain-words runway question, with no slash
+  command, and computes through the ak-startup-numbers script (the call is graded, not its result:
+  agent Bash dies in this sandbox, tests/README.md).
+tags: [ak-startup, startup.numbers, trigger, neutral]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-startup", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    How many months of runway do we have? Cash 420000, monthly costs 30000, no revenue, starting
+    2026-12. All inputs are given; do not ask me anything and do not write any file.
+  max_turns: 8
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Bash(ak-startup-numbers:*)", "Read"]
+graders:
+  - name: startup-numbers-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-startup:)?startup[.-]numbers"'
+  - name: script-called
+    type: regex
+    target: trace
+    pattern: '"command":\s*"(?:[^"\\]|\\.)*ak-startup-numbers runway'

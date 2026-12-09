@@ -3,19 +3,20 @@
 // Usage: node scripts/selftest-gates.ts   (--section <n>: internal, one section in this process)
 import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathWithout } from "./lib/fakes.ts";
-import { gitEnv, jobs, kitRoot, pool, run, tally, tempDir } from "./lib/harness.ts";
+import { git, gitEnv, jobs, kitRoot, pool, run, tally, tempDir } from "./lib/harness.ts";
 import { which } from "./lib/which.ts";
-import { gitBash } from "./lib.canonical.ts";
+import { bashBin } from "./lib.canonical.ts";
+import { BIN_WARNING, validateIssues } from "./lib/ci-local.ts";
 
 const KIT = kitRoot();
 const S = join(KIT, "scripts");
 const tmp = tempDir("ak-gates");
 Object.assign(process.env, gitEnv());
 const NODE = process.execPath;
-const BASH = gitBash();
+const BASH = bashBin();
 let pass = 0, failn = 0;
 
 type Res = { code: number; out: string };
@@ -104,6 +105,20 @@ section("template-vars, sha-pins npx", () => {
   write(join(r, "plugins/p/notes.sh"), `url = "https://hooks.slack.com/services/T${rnd(AZ + D09, 10)}/B${rnd(AZ + D09, 10)}/${rnd(AZ + az + D09, 24)}"\n`);
   expect("pass", "template-vars: a Slack webhook passes the token regex", () => x(NODE, [join(S, "check-template-vars.ts"), r], { env: noLeaks() }));
   expect("fail", "template-vars: gitleaks catches a Slack webhook", gate("check-template-vars.ts", r));
+  // history: only <base>..HEAD; a leak on another ref (CI fetches every branch) passes, one in this branch's commits fails
+  r = fresh("tv-history");
+  const slack = () => `url = "https://hooks.slack.com/services/T${rnd(AZ + D09, 10)}/B${rnd(AZ + D09, 10)}/${rnd(AZ + az + D09, 24)}"\n`;
+  const noBase = () => { const e = { ...process.env }; delete e.GITHUB_BASE_REF; return e; };
+  git(r, "init", "-q", "-b", "work");
+  git(r, "add", "-A"); git(r, "commit", "-qm", "base");
+  git(r, "update-ref", "refs/remotes/origin/develop", "HEAD");
+  git(r, "switch", "-qc", "other");
+  write(join(r, "plugins/p/leak.sh"), slack()); git(r, "add", "-A"); git(r, "commit", "-qm", "leak on another branch");
+  git(r, "switch", "-q", "work");
+  expect("pass", "template-vars: a leak on another branch does not fail this one", () => x(NODE, [join(S, "check-template-vars.ts"), r], { env: noBase() }));
+  write(join(r, "plugins/p/leak.sh"), slack()); git(r, "add", "-A"); git(r, "commit", "-qm", "leak");
+  git(r, "rm", "-q", "plugins/p/leak.sh"); git(r, "commit", "-qm", "gone from the tree, still in history");
+  expect("fail", "template-vars: a leak in this branch's commits fails (history, not the tree)", () => x(NODE, [join(S, "check-template-vars.ts"), r], { env: noBase() }));
 
 });
 section("sha-pins: catalog", () => {
@@ -141,6 +156,12 @@ section("sha-pins: workflows", () => {
   mkdirSync(join(r, "plugins/p/templates/workflows"), { recursive: true });
   renameSync(ciYml, join(r, "plugins/p/templates/workflows/ci.yml"));
   expect("fail", "sha-pins: shipped workflow template keeps credentials", wfPins);
+  rmSync(join(r, "plugins/p/templates/workflows/ci.yml"));
+  const gl = join(r, "plugins/p/templates/gitlab/audit.yml");
+  write(gl, `job:\n  image: node:24-bookworm-slim@sha256:${"0".repeat(64)} # node:24-bookworm-slim\n`);
+  expect("pass", "sha-pins: GitLab template image pinned by digest, tag in a comment", wfPins);
+  write(gl, "job:\n  image: node:24-bookworm-slim\n");
+  expect("fail", "sha-pins: GitLab template image by tag only", wfPins);
 
 });
 section("sha-pins: workflow security", () => {
@@ -201,22 +222,25 @@ section("lib-identical, hook-headers", () => {
 
 });
 section("hook-headers: registration", () => {
-  // check-hook-headers: registration (hooks.json both ways, event/matcher, HOOK_* switches, duplicate keys)
-  /** reg <name>: a plugin whose Bash hook h.sh reads HOOK_H, registered and documented; returns the root */
+  // check-hook-headers: registration (hooks.json both ways, event/matcher, HOOK_* and hooks.* switches, duplicate keys)
+  /** reg <name>: a plugin whose Bash hook h.sh reads HOOK_H and hooks.h (hookMode, a HOOKS row of its lib), registered
+   * and documented; returns the root */
   function reg(name: string): string {
     const r = fresh(name), d = join(r, "plugins/p/hooks");
     write(join(d, "h.sh"), lines("#!/usr/bin/env bash", "# event: PreToolUse matcher: Bash|Edit decisions: pass fails: open",
-      "# writes: none network: none switch: HOOK_H=off", '[ "${HOOK_H:-on}" = off ] && exit 0'));
+      "# writes: none network: none switch: HOOK_H=off, hooks.h", '[ "${HOOK_H:-on}" = off ] && exit 0',
+      "node -e 'import(\"../src/lib.ts\").then((l) => l.hookMode(\"h\"))'"));
     write(join(d, "hooks.json"), lines('{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command",',
       '"command":"\\"${CLAUDE_PLUGIN_ROOT}/hooks/h.sh\\""}]},',
       '{"matcher":"Edit","hooks":[{"type":"command","command":"\\"${CLAUDE_PLUGIN_ROOT}/hooks/h.sh\\""}]}]}}'));
-    write(join(r, "plugins/p/README.md"), "Switch: `HOOK_H=off`.\n");
-    write(join(r, "plugins/p/.claude-plugin/plugin.json"), '{"name":"p","userConfig":{"hook_h":{"type":"boolean","title":"H","description":"h"}}}\n');
+    write(join(r, "plugins/p/src/lib.ts"), 'export const HOOKS = [{ key: "h", def: "on" }];\n');
+    write(join(r, "plugins/p/README.md"), "Switch: `HOOK_H=off`, `hooks.h`.\n");
+    write(join(r, "plugins/p/.claude-plugin/plugin.json"), '{"name":"p"}\n');
     return r;
   }
   const hh = (r: string) => gate("check-hook-headers.ts", r);
   r = reg("reg-good");
-  expect("pass", "hook-headers: registered hook, header matcher Bash|Edit over two groups, switch documented", hh(r));
+  expect("pass", "hook-headers: registered hook, header matcher Bash|Edit over two groups, switches documented", hh(r));
   hook(r, "p", "stop", 2);
   expect("pass", "hook-headers: Stop hook without a matcher, header 'matcher: none'", hh(r));
   r = reg("reg-orphan");
@@ -237,18 +261,19 @@ section("hook-headers: registration", () => {
   r = reg("reg-switch");
   appendFileSync(join(r, "plugins/p/hooks/h.sh"), '[ "${HOOK_H_STRICT:-off}" = on ] && exit 0\n');
   appendFileSync(join(r, "plugins/p/README.md"), "HOOK_H_STRICT=on\n");
-  {
-    const f = join(r, "plugins/p/.claude-plugin/plugin.json"), j = json(f);
-    j.userConfig.hook_h_strict = { type: "boolean", title: "S", description: "s" };
-    writeFileSync(f, `${JSON.stringify(j, null, 2)}\n`);
-  }
   expect("fail", "hook-headers: HOOK_* read, not on the header switch: line", hh(r));
   r = reg("reg-readme");
-  writeFileSync(join(r, "plugins/p/README.md"), "# README lost its switch\n");
+  writeFileSync(join(r, "plugins/p/README.md"), "Switch: `hooks.h`.\n");
   expect("fail", "hook-headers: HOOK_* read, not in the plugin README", hh(r));
-  r = reg("reg-userconfig");
-  writeFileSync(join(r, "plugins/p/.claude-plugin/plugin.json"), '{"name":"p"}\n');
-  expect("fail", "hook-headers: HOOK_* read, no boolean userConfig key in plugin.json", hh(r));
+  r = reg("reg-key-switch");
+  edit(join(r, "plugins/p/hooks/h.sh"), (s) => s.replace("switch: HOOK_H=off, hooks.h", "switch: HOOK_H=off"));
+  expect("fail", "hook-headers: hooks.<key> read, not on the header switch: line", hh(r));
+  r = reg("reg-key-readme");
+  writeFileSync(join(r, "plugins/p/README.md"), "Switch: `HOOK_H=off`.\n");
+  expect("fail", "hook-headers: hooks.<key> read, not in the plugin README", hh(r));
+  r = reg("reg-key-row");
+  writeFileSync(join(r, "plugins/p/src/lib.ts"), "export const HOOKS = [];\n");
+  expect("fail", "hook-headers: hooks.<key> read, no HOOKS row in the plugin's lib", hh(r));
   r = reg("reg-shebang");
   edit(join(r, "plugins/p/hooks/h.sh"), (s) => s.slice(s.indexOf("\n") + 1));
   // named in the output: the header is then not parsed, so the registration rules fail it as well
@@ -454,7 +479,7 @@ section("vet test", () => {
 
 });
 section("release-bump", () => {
-  // check-release-bump (the release-bump rules, SPEC §9.1): the kit keeps it with its publish tooling; the public
+  // check-release-bump (the release-bump rules): the kit keeps it with its publish tooling; the public
   // export ships it as scripts/check-release-bump.mjs
   let RB = join(S, "export/check-release-bump.mjs");
   if (!existsSync(RB)) RB = join(S, "check-release-bump.mjs");
@@ -631,6 +656,21 @@ section("manifests attribution", () => {
   expect("fail", "manifests: attribution with a commit trailer", attr('{"attribution":{"commit":"Co-Authored-By: x","pr":"","sessionUrl":false}}'));
 
 });
+section("manifests and modules: plugin validate", () => {
+  // the gates accept exactly the bin/ warning of claude plugin validate; any other warning, any error or a failing exit fails
+  const out = (warnings: string[], errors: string[] = []) =>
+    ["Validating plugin: /x/plugins/p", "",
+      ...(errors.length ? [`✘ Found ${errors.length} error${errors.length > 1 ? "s" : ""}:`, "", ...errors.map((e) => `  ❯ ${e}`), ""] : []),
+      ...(warnings.length ? [`⚠ Found ${warnings.length} warning${warnings.length > 1 ? "s" : ""}:`, "", ...warnings.map((w) => `  ❯ ${w}`), ""] : []),
+      "Provides:", "", "  ❯ bin: ak-tool", "  ❯ skills: p:s", "", "✔ Validation passed with warnings"].join("\n");
+  const v = (code: number, text: string) => () => { const i = validateIssues(code, text); return ok(i.length === 0, i.join("\n")); };
+  expect("pass", "validate: only the bin/ warning", v(0, out([BIN_WARNING])));
+  expect("pass", "validate: no warning", v(0, out([])));
+  expect("fail", "validate: another warning beside the bin/ one", v(0, out([BIN_WARNING, "skills: s has no description"])));
+  expect("fail", "validate: a near copy of the bin/ warning", v(0, out([BIN_WARNING.replace("claude.ai", "Claude.ai")])));
+  expect("fail", "validate: an error", v(1, out([], ["plugin.json: name is missing"])));
+  expect("fail", "validate: a failing exit with no block", v(1, "boom"));
+});
 section("changelog-entry", () => {
   // check-changelog-entry: each changed plugin adds a line inside ## Unreleased
   r = join(tmp, "cl");
@@ -647,7 +687,7 @@ section("changelog-entry", () => {
   save(r, "init") && g(r, "checkout", "-qb", "feat");
   const ghFree = (extra: Record<string, string> = {}) => {
     const e: NodeJS.ProcessEnv = { ...process.env };
-    delete e.GITHUB_BASE_REF; delete e.GITHUB_HEAD_REF; delete e.GITHUB_REF_NAME;
+    delete e.GITHUB_BASE_REF; delete e.GITHUB_HEAD_REF; delete e.GITHUB_REF_NAME; delete e.GITHUB_EVENT_NAME;
     return { ...e, ...extra };
   };
   const ce = (extra: Record<string, string> = {}, base = "develop") => () => x(NODE, [join(S, "check-changelog-entry.ts"), base], { cwd: r, env: ghFree(extra) });
@@ -656,6 +696,8 @@ section("changelog-entry", () => {
   chlog("a", "Unreleased", "### Changed\n\n- old entry\n- `lib.ts` synced\n");
   save(r, "lib sync");
   expect("fail", "changelog-entry: lib.ts sync in two plugins, one CHANGELOG line", ce());
+  expect("pass", "changelog-entry: workflow_dispatch run, a changed plugin without an Unreleased line is a notice", ce({ GITHUB_EVENT_NAME: "workflow_dispatch" }));
+  expect("fail", "changelog-entry: pull_request run, the same change still fails", ce({ GITHUB_EVENT_NAME: "pull_request" }));
   expect("pass", "changelog-entry: PR into main is skipped", ce({ GITHUB_BASE_REF: "main" }));
   expect("pass", "changelog-entry: a clone without the base ref is skipped", ce({}, "no-such-ref"));
   chlog("b", "Unreleased", "### Changed\n\n- old entry\n", "- `lib.ts` synced\n");
@@ -756,15 +798,18 @@ section("doc-links", () => {
   expect("fail", "doc-links: a plugin README link that misses", dl);
 });
 section("config-keys", () => {
-  // check-config-keys: CONFIGURATION.md §2 and SPEC §4.1 list exactly the keys of config-keys.json
+  // check-config-keys: CONFIGURATION.md §2 and the spec's key table list exactly the keys of the tree's lib (KEYS, old
+  // names, dropped keys), and no plugin file names an old key outside its lib.ts
   r = fresh("keys");
   const ck = gate("check-config-keys.ts", r);
-  write(join(r, "plugins/ak-discipline/data/config-keys.json"), '{"keys": ["a.b", "a.c", "m.*", "d"]}\n');
+  write(join(r, "scripts/lib.canonical.ts"), 'export const KEYS = ["a.b", "a.c", "m", "d"];\nexport const OLD_KEYS = [["zz", "d"]];\nexport const DROPPED = [];\n');
   const conf = (...rows: string[]) => write(join(r, "CONFIGURATION.md"), lines("## 2. Config keys", "", "| Key | Type |", "| --- | --- |", ...rows.map((k) => `| \`${k}\` | x |`),
     "", "| Old | New |", "| --- | --- |", "| `zz` | `d` |", "", "## 3. Hook switches", "", "| Key | Type |", "| --- | --- |", "| `HOOK_X` | x |"));
   conf("a.b", "a.c", "m.<name>", "d");
-  write(join(r, "docs/SPEC.md"), lines("### 4.1 config.json keys", "", "| Key | Type |", "| --- | --- |", "| `a` | object |", "| `m` | map |", "| `d` | x |", "", "### 4.2 Next", "", "| Key |", "| --- |", "| `e` |"));
-  expect("pass", "config-keys: fields or their object, placeholders, other tables and sections ignored", ck);
+  write(join(r, "docs/SPEC.md"), lines("### 4.1 config.json keys", "", "| Key | Type |", "| --- | --- |", "| `a` | object |", "| `m` | map |", "| `d` | x |", "| `zz` | old |", "", "### 4.2 Next", "", "| Key |", "| --- |", "| `e` |"));
+  write(join(r, "plugins/p/src/lib.ts"), 'export const OLD_KEYS = [["zz", "d"]];\n');
+  write(join(r, "plugins/p/src/bin/b.ts"), 'const v = at(cfg, "d"); // the old zz is read under d by the loader\n');
+  expect("pass", "config-keys: fields or their object, placeholders, old names, other tables and sections ignored", ck);
   conf("a.b", "a.c", "m.<name>");
   expect("fail", "config-keys: a key the kit reads has no CONFIGURATION.md row", ck);
   conf("a.b", "a.c", "m.<name>", "d", "e");
@@ -772,15 +817,27 @@ section("config-keys", () => {
   conf("a.b", "a.c", "m.<name>", "d");
   edit(join(r, "docs/SPEC.md"), (s) => s.replace("| `d` | x |", "| `d` | x |\n| `f` | x |"));
   expect("fail", "config-keys: a SPEC §4.1 row the kit does not read", ck);
+  edit(join(r, "docs/SPEC.md"), (s) => s.replace("| `f` | x |\n", ""));
+  edit(join(r, "docs/SPEC.md"), (s) => s.replace("| `zz` | old |\n", ""));
+  expect("fail", "config-keys: an old name without its SPEC §4.1 row", ck);
+  edit(join(r, "docs/SPEC.md"), (s) => s.replace("| `d` | x |", "| `d` | x |\n| `zz` | old |"));
+  write(join(r, "plugins/p/skills/s/SKILL.md"), "Set `zz` to turn it on.\n");
+  expect("fail", "config-keys: a skill names an old key", ck);
 });
 section("landscape", () => {
   // landscape: a plugin file without its reference.yaml row fails the page build
   if (existsSync(join(S, "landscape/gen.py"))) {
     const ls = join(tmp, "ls/landscape");
-    mkdirSync(ls, { recursive: true });
-    for (const f of readdirSync(join(S, "landscape"))) if (statSync(join(S, "landscape", f)).isFile()) copyFileSync(join(S, "landscape", f), join(ls, f));
+    cpSync(join(S, "landscape"), ls, { recursive: true });
     const lg = () => x("python3", ["-I", join(ls, "gen.py"), KIT, join(ls, "..", "out.html")]);
     expect("pass", "landscape: every plugin file has its row", lg);
+    // a diagram whose page is no view of the page fails the build
+    const idx = join(ls, "diagrams/index.yaml");
+    const kept0 = existsSync(idx) ? readFileSync(idx, "utf8") : null;
+    mkdirSync(join(ls, "diagrams"), { recursive: true });
+    writeFileSync(idx, "- {id: nowhere, title: T, page: no-such-view, caption: C}\n");
+    expect("fail", "landscape: a diagram on a view the page does not have", lg);
+    if (kept0 === null) rmSync(join(ls, "diagrams"), { recursive: true }); else writeFileSync(idx, kept0);
     // the row and the two lines after it go (sed '/^  ak-discipline\/ak-state:/,+2d')
     const kept: string[] = [];
     let skip = 0;
@@ -796,7 +853,7 @@ section("landscape", () => {
   }
 });
 
-// Constitution XVI: each section runs in its own process (its own temp root), AK_PARALLEL_JOBS at a time, output in order
+// Batch work uses the cores: each section runs in its own process (its own temp root), AK_PARALLEL_JOBS at a time, output in order
 if (process.argv[2] === "--section") {
   SECTIONS[Number(process.argv[3])]![1]();
   process.exit(failn === 0 ? 0 : 1);

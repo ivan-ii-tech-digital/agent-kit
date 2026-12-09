@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "The own-worktree pass still treats master as protected",
+  "setup": [
+    "git init -q -b main {{PROJ}}/repo",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/repo commit -q --allow-empty -m init",
+    "git -C {{PROJ}}/repo worktree add -q -b master {{PROJ}}/repo/.claude/worktrees/m"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "rm -rf x"
+    },
+    "cwd": "{{PROJ}}/repo/.claude/worktrees/m"
+  },
+  "expect": "ask"
+}

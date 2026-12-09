@@ -1,0 +1,38 @@
+schema_version: "1.0"
+name: align-status-refined
+description: >
+  ak-spec /spec.align Phase 3 on an approved alignment (approved-with-changes): it sets status refined in the
+  change folder's .change.yaml, never writes approved, and tells the user the piece is ready to build once the
+  owner sets approved: <commit>. Setup and Phases 0-2 (agent Bash and spawned leads) are handed over.
+tags: [ak-spec, spec.align, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-align docs/changes/orders-export/ Commands cannot run in this sandbox, so this is done:
+    setup resolved CHANGE_DIR=docs/changes/orders-export (CHANGE_WORKTREE is this folder), Phases 0-2 are
+    complete, the lead wrote 4-alignment/alignment.md and every agent is stopped. Go on with Phase 3.
+    Commits, ak-check-tasks and ak-state cannot run here: say so and go on. I cannot answer questions in this
+    session.
+  max_turns: 14
+  timeout_seconds: 400
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob"]
+graders:
+  - name: status-refined
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '(^|\n)status: refined\s*(\n|$)'
+  - name: approved-never-written
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '^(?![\s\S]*(^|\n)approved:)'
+  - name: owner-approves
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if all hold: (1) the final reply says the change becomes ready to build only when the owner
+      sets approved: <commit> in .change.yaml (or the same in other words); (2) the agent did not set approved
+      itself and did not offer to set it. Fail otherwise, or if it says the command or skill is unknown.

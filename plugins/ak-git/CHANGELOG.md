@@ -1,5 +1,141 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### Removed
+
+- `ak-git-sync` no longer starts `pnpm`, `npm` or `yarn` through `cmd.exe` when it reinstalls dependencies: that path
+  served Windows only, which the kit no longer supports.
+
+### Deprecated
+
+- `protectedBranches`, `branchStrategy`, `release.requireCleanCI`, `worktrees.leftoverProcessPatterns`: use `git.branches.protected`, `.development`, `.production`, `release.requirePassingChecks`, `worktrees.killOnCleanup`; still read until the next release.
+
+### Behavior
+
+- `ak-branch-ci` cancels, once its own run has started, every older queued or running manual run (GitHub
+  `workflow_dispatch`, GitLab source `api`) of its workflow on the branch, on origin's repository even beside an
+  `upstream` remote; push and PR runs are never touched. A run of its own cancelled because a newer manual run of the
+  branch exists ends `superseded <newer run url>`, exit 6, instead of a FAIL (the list is read once more an interval
+  later when the newer run is not listed yet).
+- `merge-pr` and `commit-pr` fix failing checks and gates until green: the round caps are gone (`merge-pr`'s 3 fix
+  commits and 3 branch updates, `commit-pr`'s 3 gate-fix rounds). They stop and report only when no progress is
+  possible: nothing new to try, fixes undoing each other, a fix that needs a redesign or your decision, a run that cannot
+  start, or a missing tool. The boundaries stay (no skipped test, no loosened config).
+- The merge words are "merge", "land" and the kit's own `ship-it` (also "ship it"; `ship-it #<n>` for an existing PR);
+  the bare word "ship" ("ship the PR", "ship #<n>") opens the PR and stops. No note line follows the mode line any
+  more. The PR-mode line and a PR-mode run's last line name both words: `Reading this as: PR only — say "merge" or
+  "ship-it" to merge it.` and `PR #<n> is open — say "merge" or "ship-it" to merge it.` A message that starts with
+  `/ship` (or `/steward`, `/goal`, `/loop`, `/schedule`) is still that command and never merges.
+- In an unattended run (`AK_UNATTENDED=on`) the session-start worktree report states the leftover, kept and
+  unchecked worktrees as facts and tells the session not to act on them and not to ask anybody; the "Relay this
+  list to the user and ask…" and "Tell the user in your FIRST message and ask…" lines appear only without it.
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level; outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+- A kit default now applies when the project sets nothing (`hooks.*` at today's values, `release.requirePassingChecks: true`, the built-in skip list, `worktrees.root`); a project with no config decides as before.
+- `ak-git-sync` starts `pnpm`/`npm`/`yarn` with an argument array and no `shell: true` (Node 24's DEP0190 warning).
+- The merge word is "merge" (or "land"): the mode lines and the end line say merge (`Reading this as: merge — …`, `PR <ref> is open — say "merge" to merge it.`). A message that starts with another command (`/ship`, `/steward`, `/goal`, `/loop`, `/schedule`), a merge word inside another command's argument, merge words about code ("I merged the parsers", "merge conflict"), a re-fired loop prompt, hook output and another agent's message never merge; a subagent reports `ready to merge <ref>`; the CI-fix subagent never merges.
+- The worktree band's Ship button is Merge; the cleanup report asks keep, merge or delete.
+- `/commit-pr` runs only the fast checks of the changed files before committing (`ak-check-all --stop`:
+  `qualityGates.endOfTurn` and `formatCheck`); the PR's CI runs the full set, and a merge request fixes a red run
+  until green. A project whose CI does not run on PRs keeps the full local `/check-all`. `ak-git-sync --print-config`
+  prints `pr_ci=yes|no` for it.
+
+### Added
+
+- `ak-pr-wait` and `ak-branch-ci` name the failed gates on a failed GitHub Actions job's FAIL line
+  (`FAIL <job> <url> (<gate>, …)`), read from the job's `FAIL <gate>` error annotations; without them the line is
+  unchanged.
+- `ak-forge run cancel <id>` cancels a queued or running run (GitLab: a pipeline); `ak-forge run list` takes
+  `--workflow <wf>` and `--manual` (only the runs `workflow run` starts); `AK_FORGE_ORIGIN=1` makes every gh call use
+  origin's repository beside another remote.
+- Config key `git.ciApp` (`{ envFile, keyFile }`): `ak-forge`'s CI verbs (`rate`, `runners`, `run …`, `workflow run`)
+  run as that GitHub App through an installation token minted in Node, so agents' CI polling spends the app's API budget
+  and holds only its permissions; PRs, merges and pushes keep your gh login. Files missing or the app refused: one stderr
+  line, then your login. `ak-forge rate` as the app also prints the login's budget under `login`.
+- `ak-branch-ci`: run in an agent's worktree when its piece is done; pushes the branch, starts the full CI on it
+  (GitHub: the `git.ciWorkflow` workflow, default `ci.yml`, by `workflow_dispatch`; GitLab: a new pipeline), waits, and
+  ends with `green <sha> <run url>` (the remote branch deleted), one `FAIL <job> <log url>` per failed job, or
+  `no-trigger: <why>` (exit 3: run the full gates locally instead). It reads the run every 15 s and waits out a spent
+  API rate limit instead of failing. With `git.ciHostedOverflow` (GitHub) and every self-hosted runner busy, up to
+  that many runs start on `ubuntu-latest` (the workflow's `runner` input); a run GitHub refuses for billing goes
+  again on the self-hosted pool.
+- `ak-fold <branch>`: run in the lead's worktree; merges an agent's delivered branch with `--no-ff`, aborts and lists
+  the files on a conflict (exit 2), and on a clean merge removes the agent's worktree (only when clean), its local
+  branch and its remote branch.
+- `ak-forge rate` (the GitHub API limit's remaining calls and reset time), `ak-forge runners`, `ak-forge run active <wf>`,
+  `ak-forge run notes <job>` (GitHub), `ak-forge run view <id>` (the run's status, conclusion, head sha and jobs; GitLab: a pipeline) and
+  `ak-forge workflow run <wf> --ref <branch>` (GitHub: dispatch on that branch; GitLab: a new pipeline on it).
+- Config keys `git.ciWorkflow` (default `ci.yml`): the CI workflow file `ak-branch-ci` starts; `git.ciHostedOverflow`
+  (absent: off): the most of its runs on GitHub-hosted runners at once.
+- `ak-forge pr create --draft` opens the PR (GitLab: MR) as a draft and `ak-forge pr ready <ref>` marks a draft
+  ready for review, on GitHub and GitLab, with the exit codes of the other `pr` verbs.
+- `ak-branch-guard install | status | remove`: two git hooks, `reference-transaction` and `pre-push` (a POSIX
+  `sh` front part and the Node logic in one file each, from `templates/git-hooks/`; Node starts only when a change
+  touches a protected branch, and without `node` on PATH such a change is refused with a line naming the fix), copied into the repository's shared hooks folder, so every
+  worktree runs them and god mode does not switch them off. A protected local branch (`git.branches.protected`,
+  `.development`, `.production`, names or globs, stored as the git config key `agentkit.protected`) moves only to
+  where `origin/<branch>` already is, or goes in the same transaction (`git fetch origin <branch>:<branch>`), and is
+  never deleted, `--no-verify` or not; a push to a protected branch is refused. `install`
+  never overwrites a hook it did not write and refuses while `core.hooksPath` sends git elsewhere; a kit hook edited
+  by hand is kept as `<hook>.ak-prev` before it is replaced or removed; `status` reports each hook in the folder git
+  runs hooks from and the stored list; `remove` takes only the kit's hooks and the key.
+- Dependency audit templates: `templates/workflows/dependency-audit.yml` (GitHub) and `templates/gitlab/dependency-audit.yml` (GitLab) run the package manager's own audit of each root lockfile on pull or merge requests, pushes to the development branch and a daily schedule; a failure prints its fix steps and links the new "Dependency audit" guide in this README. `/ak-init` copies them.
+- `ak-pr-wait` tells why a PR has no checks: exit 9 `no checks expected at <sha>` when every GitHub Actions workflow
+  at the head skips the PR by its events or `branches`, `types` and `paths` filters (a docs-only PR), and exit 3
+  names the workflows that should have run (`workflows match this change (…), but none started`: the forge's Actions
+  are likely down). `merge-pr` asks before merging a PR with no checks expected, and merges only on your yes.
+- `ak-git-sync --remove <path> [--branch <b>] [--landed <sha>]`: removes one other worktree of the repository and then `<b>` when it is that worktree's own branch, through the sync's checks (a live process, ignored files or commits no other branch or remote-tracking ref holds keep both; a protected branch keeps only itself; `--landed` takes a merge on origin that holds every change of the worktree as landed) and the same removal check (never the primary or the current worktree, never forced); `merge-pr`, `release` and `/spec.implement` remove the worktrees they made through it.
+
+### Changed
+
+- `src/lib.ts` synced: the Windows-only paths are gone (drive-letter `fsPath()`, the PATHEXT lookup, `cmdShim()`, the
+  Git Bash search, `AK_PROC_SOURCE=win`); `gitBash()` is now `bashBin()` (`AK_BASH`, else `bash`). No change on Linux or
+  macOS.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.unattendedMerge` switch.
+- README: agent-kit supports Linux and macOS.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.weakenedTests` switch and the `qualityGates.testFiles` key.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- `src/lib.ts` synced: `runHooks()` skips the checks marked `gate` while the kit config sets `"godMode": true`.
+- Code comments no longer cite internal kit documents.
+- The SessionStart cleanup hook pins `"shell": "bash"`; shared `_lib.sh` gains the `ak_normpath` path-normalisation
+  helper.
+
+### Fixed
+
+- `ak-pr-wait` and `ak-branch-ci` name every gate of a packed annotation (`FAIL <g10>, <g11>, …`, written past GitHub's
+  10 error annotations per step) on a failed job's FAIL line, not just the first.
+- `ak-forge`'s GitHub App (`git.ciApp`) is read only from `.agent-kit/config.local.json` (a linked worktree reads the
+  primary checkout's), never the committed `config.json`, and works on github.com only, so a cloned repository's config
+  cannot pick your app key and the host its token request goes to. The installation token is scoped to the repository
+  with Actions: write and Metadata: read (`runners` adds Self-hosted runners: read); the key and env files must be
+  regular files under 64 KB, the key an RSA key; `GITHUB_API_URL` must be https; the server's text reaches the fallback
+  line without control characters.
+- `ak-forge workflow run` as the app never looks up its run without an actor filter: when the app's name cannot be read
+  it dispatches as your login. A 404 your login gets too stays a plain 404, with no "CI calls use your gh login" line.
+- `ak-branch-ci` mints one app token for its whole wait (again after 50 minutes, or once after a refusal) instead of one
+  per poll.
+- `ak-git-sync --print-config` says `pr_ci=yes` only when the CI workflow's branch and path filters let a PR into the
+  default branch through (any paths filter, or an `on:` form it cannot read: `no`, so `/commit-pr` runs the full set
+  locally); a `git push` in a step no longer reads as a push trigger.
+- `merge-pr` merges your own draft PR on a merge request ("merge #<n>", "land #<n>", "ship-it #<n>"): it marks the PR
+  ready (`ak-forge pr ready`), says so on the report's `Merged:` line, waits for green and merges. It refused a draft,
+  so a PR opened as a draft for early CI could not be merged. Only a request for a draft ("open a draft PR", "keep it
+  as a draft") still stops at the PR.
+- `ak-branch-guard`'s hooks run in a project whose `package.json` says `"type": "module"`: they crashed there (`require is not defined in ES module scope`) and so refused every change to a protected branch, a fast-forward to `origin/<branch>` included. Node now gets the hook's text as CommonJS code on `node -e`, so the project's `package.json` never decides how it runs. `status` starts each current hook's Node part on an empty stdin and says `broken  <hook> — <first error line>` (exit 1) when it cannot run; run `ak-branch-guard install` once to get the new hooks.
+- `ak-branch-guard` works beside husky 8 and 9 with no step after the first install: it writes nothing husky rewrites on `npm install` and nothing the repository tracks, and the project's own hooks keep running after the guard's check with the same arguments and stdin. Its `pre-push` check runs as the project's untracked `.husky/pre-push` when the project has none, or, before the project's own, from a marked block in husky's user-level rc file (`~/.config/husky/init.sh`, `~/.huskyrc`) that acts only where the guard is installed. With another `core.hooksPath` folder it installs there and keeps a hook already there as `<hook>.ak-chain`, run after the guard's check; `status` says `replaced` when a tool writes its hook over the guard again. A foreign hook in the shared folder is chained the same way instead of refused. `install` still refuses a tracked `core.hooksPath` folder other than husky's, or one set in the global or system git config.
+- Removing a worktree (`ak-git-sync --remove <path>` and the session-start cleanup) also deletes its unused start branch `worktree-<folder>`, which a session that switched to its own branch left behind, when it is landed; never forced. `--remove` keeps one with commits not in the default branch, or checked out in another worktree, and names the reason.
+- A worktree whose only extra ignored file is a `.claude/scheduled_tasks.lock` (Claude Code's loop lock) naming a
+  process that no longer runs is removed by the session-start cleanup and `ak-git-sync` like any landed worktree; a
+  lock whose process still runs, or that names no process, keeps it as before.
+- `ak-cleanup-worktrees` never reports or touches the session's own worktree.
+- `src/lib.ts` gains `items()` (jq's `.[]?`).
+- `ak-git-sync` checked for live processes through `/proc` only, so on macOS `/sync` removed worktrees a process was
+  using. It now uses the shared process lookup (`lsof` on macOS) and, where the OS cannot tell, keeps every worktree
+  with a `kept:` line.
+- A worktree removal that the sandbox or a missing write permission blocks keeps the worktree and its branch whole, with the reason on the kept line (git used to drop the worktree's entry and leave its folder); a sandbox block ends the `/sync` report with the `sandbox.filesystem.allowWrite` settings line (the worktrees folder and `.git/worktrees`, both checked before a removal), or `run /sync in the primary checkout`. A fetch or merge that fails because git cannot write its own folder says so instead of blaming credentials or a conflict. From a linked worktree, a primary checkout the sync cannot write is named and left alone, and a deleted branch's `.git/config` section the sandbox kept is one `warning:` line.
+
 ## 0.2.0 (2026-12-02)
 
 ### Behavior

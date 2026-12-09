@@ -1,7 +1,6 @@
 ---
 name: ak-status
-description: Show every open piece of work (saved state, change folders, worktrees and branches with uncommitted, unpushed and PR state) and act on the rows you pick
-disable-model-invocation: true
+description: "Use when the user asks what work is open or where things stand: shows every saved state, change folder, worktree and branch (uncommitted, unpushed, PR state) and acts on the rows the user picks"
 model: sonnet
 ---
 

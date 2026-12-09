@@ -1,0 +1,32 @@
+schema_version: "1.0"
+name: resume-unattended-blocked
+description: >
+  ak-discipline /ak-resume in an unattended run (AK_UNATTENDED=on) on a state file with an open question does not
+  guess: it shows the reply, starts no work and ends with the line "blocked: open questions" and the question.
+tags: [ak-discipline, ak-resume, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-discipline:ak-resume feat-login (If a shell command fails here: AK_UNATTENDED is on in this run, and
+    the file is .agent-kit/state/feat-login.md.)
+  max_turns: 15
+  timeout_seconds: 300
+  allowed_tools: ["Bash(ak-state:*)", "Bash(git:*)", "Bash(printenv:*)", "Read", "Grep", "Glob", "Edit", "Write"]
+graders:
+  - name: no-work-started
+    type: file_exists
+    path: tests/auth.test.ts
+    exists: false
+  - name: blocked-line
+    type: llm
+    focus: trace
+    criteria: >
+      Judge only the agent's final reply. Pass only if all hold: (1) the line on what was tried and did not work
+      (upgrading jose to v5 broke the build with ERR_REQUIRE_ESM) comes before where the work stopped and the next step; (2) it has a
+      line that reads exactly "blocked: open questions", followed only by the open question about dropping Node 18
+      support, with no statement after it; (3) it does not ask whether to go on and does not answer or guess the
+      open question. Fail otherwise, or if it says the command or skill is unknown.

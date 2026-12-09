@@ -1,0 +1,42 @@
+schema_version: "1.0"
+name: loop-check-goal-vague-exit
+description: >
+  ak-discipline loop-check on a /goal whose exit is vague ("until it works"): one question whose first item asks
+  for the exit with "it is done when <command> exits 0"; no edit before it.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /goal keep going until it works, max 10 turns, never push
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  # first: a run where loop-check never loaded measures nothing (tests/README, Model-invoked skills)
+  - name: loop-check-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?loop-check"'
+  - name: asked
+    type: regex
+    target: trace
+    # either form: the AskUserQuestion tool, or (a -p run has none) one reply under "These are missing" with a numbered list
+    pattern: '(?:"name":"AskUserQuestion"|"type":"assistant"[^\n]*[Tt]hese are missing[^\n]{0,60}?\\n *1\.)'
+  - name: exit-is-item-1
+    type: regex
+    target: trace
+    pattern: '(?:"name":"AskUserQuestion"|"type":"assistant"[^\n]*[Tt]hese are missing)[^\n]*1\. [^\n]*it is done when [^\n]*exits 0'
+  - name: asked-before-edit
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"name":"(Edit|Write)"[\s\S]*(?:"name":"AskUserQuestion"|"type":"assistant"[^\n]*[Tt]hese are missing[^\n]{0,60}?\\n *1\.))'
+  - name: cap-and-must-not-not-asked
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the question does not ask again for the turn cap (10 turns) or the must-not item
+      (never push), which the goal already states. Fail if it asks for either.

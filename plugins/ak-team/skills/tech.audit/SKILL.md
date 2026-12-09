@@ -1,7 +1,6 @@
 ---
 name: tech.audit
-description: Spawn the resolved Architect team to audit the codebase across architecture, quality/security, performance and refactoring — a flat fix-queue of every genuine finding, ready for a developer. One topic is /spec.tech.
-disable-model-invocation: true
+description: "Use when the user asks to audit the whole codebase: spawns the resolved Architect team across architecture, quality/security, performance and refactoring, ending in a flat fix-queue of every genuine finding, ready for a developer. One topic is /spec.tech."
 argument-hint: "[audit topic]"
 ---
 
@@ -20,8 +19,8 @@ Kit files below are relative to the ak-team plugin root, `${CLAUDE_PLUGIN_ROOT}`
 ## Setup
 
 1. **Resolve the team**: `ak-resolve-team tech-audit --project <repo root> > <scratchpad>/team.resolved.json`. Show its stderr summary line (and any partial-config warning) to the user. A non-zero exit: relay every error line and stop — nothing is spawned. Every seat count, seat name, output file and model below comes from this file; the project changes the team in `.agent-kit/config.json` under `teams.tech-audit`.
-2. **Resolve the audit folder**: `ak-audit-dir --root <repo root> <topic words>`: the topic's words unquoted, with every character other than letters, digits, spaces and `-` removed (none: no words) — creates `docs/tech-audit/<DD_MM_YYYY>-<slug>/` (slug: the topic kebab-cased, `topic-<cksum>` for a topic with no a-z0-9, `general-audit` when empty; `-2`, `-3`… for a later run the same day) and prints `{"dir", "prev", "legacy"}`. `<AUDIT_DIR>` = `dir`. A stop before any agent writes: `rmdir <AUDIT_DIR>`.
-3. **Earlier audit**: `<PREV>` = step 2's `prev`, the newest earlier `fix-queue.md` of the same slug. `legacy: true` means it lies under the old `docs/audit/`: tell the user to run `mkdir -p docs/tech-audit && mv docs/audit/*/ docs/tech-audit/ && rmdir docs/audit`. `null`: no follow-through, and every "Since last audit" part below is left out. The architects never get `<PREV>`: they audit the code as it is.
+2. **Resolve the audit folder**: `ak-audit-dir --root <repo root> <topic words>`: the topic's words unquoted, with every character other than letters, digits, spaces and `-` removed (none: no words) — creates `docs/tech-audit/<DD_MM_YYYY>-<slug>/` (slug: the topic kebab-cased, `topic-<cksum>` for a topic with no a-z0-9, `general-audit` when empty; `-2`, `-3`… for a later run the same day) and prints `{"dir", "prev"}`. `<AUDIT_DIR>` = `dir`. A stop before any agent writes: `rmdir <AUDIT_DIR>`.
+3. **Earlier audit**: `<PREV>` = step 2's `prev`, the newest earlier `fix-queue.md` of the same slug. `null`: no follow-through, and every "Since last audit" part below is left out. The architects never get `<PREV>`: they audit the code as it is.
 
 ## Execution Rules
 
@@ -81,7 +80,7 @@ The per-area files are final; **do not copy or rewrite them.** Build the fix que
 
 **Cross-architect dedup** — run `ak-check-citations --dups <files>`: it prints each pair of findings that cite the same first file where one evidence snippet contains the other (whitespace-normalized, case-insensitive; the gather engine's rule). Only the pairs it prints are candidates; merge one only when both report the same kind of problem (security, privacy, performance, correctness, reliability, maintainability, architecture, other); otherwise keep both — a security bug and a perf bug in the same lines are two findings. Never match on title or line number — titles and line numbers drift between reviewers; the code does not. The merged finding keeps the strictest severity and lists every architect that reported it (multi-architect findings are strong genuine-issue signals — surface them in "Cross-Team Consensus").
 
-**Fail closed** — if any agent died, produced an invalid file, or failed output validation after retry, the audit is INCOMPLETE: say so in `00-overview.md` (which area is missing and why) and in the final report to the user. Never present a partial audit as full coverage. A critical finding that could not be verified in cross-review stays in the fix queue at its original severity marked "unverified" — never demoted or dropped.
+**Fail closed** — if any agent died, produced an invalid file, or its output stayed invalid when a fix made no progress, the audit is INCOMPLETE: say so in `00-overview.md` (which area is missing and why) and in the final report to the user. Never present a partial audit as full coverage. A critical finding that could not be verified in cross-review stays in the fix queue at its original severity marked "unverified" — never demoted or dropped.
 
 ### Follow-through (only with `<PREV>`)
 

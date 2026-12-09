@@ -1,11 +1,11 @@
 // Usage: ak-create-feature-branch --short-name <slug> <description> | --epic <phase>/<epic> | --plan <slug>. Creates
-// feat/<slug> from the development branch (branchStrategy.development, else origin/HEAD, else the first protectedBranches name,
+// feat/<slug> from the development branch (git.branches.development, else origin/HEAD, else the first git.branches.protected name,
 // else main), worktree <worktrees.root>/baux-<slug> and docs/changes/<slug>/ in it; --epic does the same for an
 // existing epic folder (feat/<epic>, its .change.yaml in docs/phases/<phase>/<epic>/); --plan creates plan/<slug> and
 // worktree <worktrees.root>/plan-<slug> with no change folder. Prints JSON. --json is a no-op.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
-import { cmdShim, compact, git, run } from "../lib.ts";
+import { compact, git, run } from "../lib.ts";
 import { devBranch, linkLocalConfig, worktreesRoot } from "./_spec-common.ts";
 import { fail, isFile, loud, out, primaryRoot, print, warn } from "./_spec-io.ts";
 
@@ -14,8 +14,8 @@ const USAGE = `Usage: ak-create-feature-branch --short-name <slug> <feature desc
        ak-create-feature-branch --plan <slug>
 
 Creates:
-  - git branch feat/<slug> from the development branch (branchStrategy.development, else
-    origin/HEAD, else the first protectedBranches name, else main): the branch its PR targets, as fetched
+  - git branch feat/<slug> from the development branch (git.branches.development, else
+    origin/HEAD, else the first git.branches.protected name, else main): the branch its PR targets, as fetched
     from origin; with no origin, or one that lacks it, the local branch, with a warning
   - worktree <primary>/<worktrees.root>/baux-<slug>  (worktrees.root from .agent-kit/config.json;
     default .claude/worktrees)
@@ -127,13 +127,10 @@ if (taken(branch) || exists(changeWorktree) || (!epic && (onBase(`docs/changes/$
 if (!loud(["worktree", "add", "-q", "--no-track", "-b", branch, changeWorktree, start], 2)) err("git worktree add failed");
 linkLocalConfig(primary, changeWorktree);
 if (isFile(`${changeWorktree}/pnpm-lock.yaml`)) {
-  // Windows: pnpm is a .cmd there, which only cmd.exe starts (cmdShim; no shell: true, DEP0190)
-  const sh = cmdShim("pnpm", ["install", "--offline", "--frozen-lockfile"]);
-  const r = spawnSync(sh.cmd, sh.args, {
+  const r = spawnSync("pnpm", ["install", "--offline", "--frozen-lockfile"], {
     cwd: changeWorktree,
     env: { ...process.env, CI: "true" },
     stdio: ["ignore", 2, 2],
-    windowsVerbatimArguments: sh.verbatim,
   });
   if (r.status !== 0) warn(`warn: pnpm install failed in ${changeWorktree}; commit hooks inactive\n`);
 }
@@ -142,7 +139,7 @@ fs.mkdirSync(changeDir, { recursive: true });
 const desc = compact((description || epic || slug).replace(/[\r\n]/g, " ")).trimEnd();
 fs.writeFileSync(
   `${changeDir}/.change.yaml`,
-  `schema: baux-pipeline\ndescription: ${desc}\nbranch: ${branch}\nstatus: planning\ncreated: ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}\n`,
+  `schema: baux-pipeline\ndescription: ${desc}\nbranch: ${branch}\nstatus: backlog\ncreated: ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}\n`,
 );
 warn(`# Change folder: ${changeDir}\n`);
 print(compact({ BRANCH: branch, CHANGE_DIR: changeDir, CHANGE_SLUG: slug, CHANGE_WORKTREE: changeWorktree }));

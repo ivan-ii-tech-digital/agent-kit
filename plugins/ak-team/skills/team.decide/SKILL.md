@@ -1,8 +1,7 @@
 ---
 name: team.decide
-description: Three fresh agents each give a blind view on one decision that is expensive to undo; one synthesis names the pick, the runner-up and when it would win, the strongest argument against, the cheapest hedge, kill criteria and a review date. You decide.
+description: "Use when the user asks for a decision review on one choice that is expensive to undo: three fresh agents each give a blind view; one synthesis names the pick, the runner-up and when it would win, the strongest argument against, the cheapest hedge, kill criteria and a review date. The user decides."
 argument-hint: <question> [--set <seat>.<field>=<value> ...]
-disable-model-invocation: true
 model: opus
 ---
 
@@ -40,8 +39,8 @@ only.
    only: its `readFirst`, `roleFile` and `instructionsFile`, its seat name, the question as declared and the
    context paths. Never this conversation, your position, or another seat's view.
 5. **Check each reply** against `view.md` (four sections, 300 words). A reply near the cap: save it to the scratchpad
-   and count with `sed '/^FRICTION:/,$d' <file> | wc -w`. One fix request per seat; then use the reply
-   as it is and note the gap under its heading. A seat that never delivers is named under `Missing`. Then stop every
+   and count with `sed '/^FRICTION:/,$d' <file> | wc -w`. Fix requests until the reply fits; when a fix makes no progress, use
+   the reply as it is and note the gap under its heading. A seat that never delivers is named under `Missing`. Then stop every
    seat.
 6. **Synthesis.** Write `docs/decisions/<YYYY-MM-DD>-decide-<slug>.md` (slug from the question; on a collision
    append `-2`, `-3`; create `docs/decisions/` only now), in the shape below. The pick is the option the views
@@ -83,7 +82,7 @@ Review on: [YYYY-MM-DD, the date declared in step 1] · open
 
 ### [seat]
 
-[the seat's reply, unchanged; a fix-round gap noted here]
+[the seat's reply, unchanged; a gap noted here]
 
 ## Dissent
 

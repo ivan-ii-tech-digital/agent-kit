@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "quoted text is no command",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo \"terraform destroy\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

@@ -5,14 +5,15 @@ escalation: <who it asks, and who may consult it>
 ---
 
 > Skeleton for a new role file; delete this note and every section you do not need. A kit role carries no product
-> rules: product facts come from `.agent-kit/stack.md` and `.agent-kit/product.md`, read first. To build on another
+> rules: product facts come from `.agent-kit/stack.md` and `.agent-kit/product.md`. To build on another
 > role instead of replacing it, add the frontmatter line `extends: kit:<role>`, `extends: <path from the repo root>`
 > or `extends: <file in this folder>`.
 
 ## Read first
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if they exist. A missing file means you
-work from the repository alone.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s
+imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker,
+or a `CLAUDE.md` that does not import it). A missing file means you work from the repository alone.
 
 ## Responsibility
 

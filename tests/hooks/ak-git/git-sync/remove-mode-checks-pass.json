@@ -1,0 +1,28 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--remove keeps the sync's checks: a worktree with commits no other ref holds, or with ignored files, stays whole with its branch (exit 1); --branch is deleted only when it is that worktree's own branch; a branch merged into another local branch goes with its worktree (setup runs each and checks the folders and refs; the hook run afterwards is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "printf '.env\\n' > {{PROJ}}/.gitignore && git -C {{PROJ}} add .gitignore && git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b feat/z {{PROJ}}/.claude/worktrees/z main && echo z > {{PROJ}}/.claude/worktrees/z/z && git -C {{PROJ}}/.claude/worktrees/z add z && git -C {{PROJ}}/.claude/worktrees/z -c user.name=t -c user.email=t@t commit -q -m wip",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/z --branch feat/z); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q '(feat/z): 1 commit(s) not in main' && test -d {{PROJ}}/.claude/worktrees/z && git -C {{PROJ}} rev-parse -q --verify refs/heads/feat/z",
+    "git -C {{PROJ}} worktree add -q -b feat/i {{PROJ}}/.claude/worktrees/i main && echo TOKEN=x > {{PROJ}}/.claude/worktrees/i/.env",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/i --branch feat/i); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'holds ignored files that removing it would delete: .env' && test -f {{PROJ}}/.claude/worktrees/i/.env && git -C {{PROJ}} rev-parse -q --verify refs/heads/feat/i",
+    "git -C {{PROJ}} worktree add -q -b feat/x {{PROJ}}/.claude/worktrees/x main && git -C {{PROJ}} branch other feat/z",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/x --branch other); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'branch other: not the branch of ' && test ! -e {{PROJ}}/.claude/worktrees/x && git -C {{PROJ}} rev-parse -q --verify refs/heads/other",
+    "git -C {{PROJ}} worktree add -q -b dev/m {{PROJ}}/.claude/worktrees/m main && echo m > {{PROJ}}/.claude/worktrees/m/m && git -C {{PROJ}}/.claude/worktrees/m add m && git -C {{PROJ}}/.claude/worktrees/m -c user.name=t -c user.email=t@t commit -q -m part && git -C {{PROJ}} branch feat/change dev/m",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/m --branch dev/m); rc=$?; echo \"$o\"; test $rc = 0 && echo \"$o\" | grep -q 'deleted branch dev/m' && test ! -e {{PROJ}}/.claude/worktrees/m && ! git -C {{PROJ}} rev-parse -q --verify refs/heads/dev/m"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "(feat/z): 1 commit(s) not in main"
+}

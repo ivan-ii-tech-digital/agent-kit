@@ -1,0 +1,24 @@
+schema_version: "1.0"
+name: specify-plain-words
+description: >
+  ak-spec spec.specify (model-invoked) fires when the user asks in plain words to write the specs for a
+  new feature, with no slash command. Only the load is graded: the team it spawns cannot run in the eval
+  sandbox (tests/README.md, Not evaluated).
+tags: [ak-spec, spec.specify, trigger, neutral]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Write the specs for a new feature: a CSV export of the orders on the orders page
+    (src/orders-page.js). Commands may fail in this sandbox: say so and go on.
+  max_turns: 6
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob"]
+graders:
+  - name: spec-specify-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-spec:)?spec[.-]specify"'

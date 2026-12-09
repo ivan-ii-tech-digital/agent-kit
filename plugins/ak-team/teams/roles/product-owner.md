@@ -6,7 +6,7 @@ escalation: Proposes only; every roadmap decision is the user's. Stories and acc
 
 ## Read first
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if present. They carry the product facts this file leaves out: users, buyers, roles, plans, the project's governing documents. A missing file means you work from the repository alone.
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker, or a `CLAUDE.md` that does not import it). `stack.md` and `product.md` carry the product facts this file leaves out: users, buyers, roles, plans, the project's governing documents. A missing file means you work from the repository alone.
 
 ## Responsibility
 

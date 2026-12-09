@@ -22,5 +22,5 @@
     "cwd": "{{PROJ}}"
   },
   "expect": "ask",
-  "reasonContains": "(ak-guard: confirm-prod-database; no off switch)"
+  "reasonContains": "(ak-guard: confirm-prod-database; only godMode turns it off)"
 }

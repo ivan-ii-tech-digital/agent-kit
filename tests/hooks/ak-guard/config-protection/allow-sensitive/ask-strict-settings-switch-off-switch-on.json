@@ -1,0 +1,25 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "setup": [
+    "mkdir -p {{PROJ}}/.claude",
+    "printf '%s\\n' '{' '  \"permissions\": { \"allow\": [] }' '}' > {{PROJ}}/.claude/settings.json"
+  ],
+  "config": {
+    "guardrails": {
+      "allowSensitiveFiles": true
+    }
+  },
+  "env": {
+    "HOOK_CONFIG_PROTECTION_STRICT": "on"
+  },
+  "payload": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "{{PROJ}}/.claude/settings.json",
+      "content": "{\n  \"env\": { \"HOOK_DESTRUCTIVE_COMMANDS\": \"off\" },\n  \"permissions\": { \"allow\": [] }\n}\n"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "lowers hooks.destructiveCommands"
+}

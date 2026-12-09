@@ -1,21 +1,37 @@
 // ak-forge: the one entry point for forge calls; skills and bins run it instead of gh or glab.
-// Usage: ak-forge which [--offline] | auth | me | project
+// Usage: ak-forge which [--offline] | auth | me | project | rate | runners (GitHub)
 //   ak-forge pr view [<ref>] | pr list [--head b] [--base b] [--state open|merged|closed|all] [--limit n]
-//   ak-forge pr create --base b --head h --title-file f --body-file f [--no-squash] | pr edit <ref> [--title-file f] [--body-file f] [--base b]
+//   ak-forge pr create --base b --head h --title-file f --body-file f [--no-squash] [--draft] | pr ready <ref>
+//   ak-forge pr edit <ref> [--title-file f] [--body-file f] [--base b]
 //   ak-forge pr checks|comments|checkout <ref> | pr diff <ref> [--name-only]
 //   ak-forge pr merge <ref> --sha s --body-file f [--subject-file f] [--delete-branch] | pr rebase <ref> (GitLab)
-//   ak-forge run rerun <id> [--failed] | run log <id> | run list --branch b [--limit n] | run watch <id> (GitHub)
-//   ak-forge workflow run <wf> [-f k=v]... (GitHub)
+//   ak-forge run rerun <id> [--failed] | run log <id> | run list --branch b [--workflow wf] [--manual] [--limit n] | run view <id>
+//   ak-forge run cancel <id> | run watch <id> (GitHub)
+//   ak-forge run active <wf> | run notes <job id> (GitHub)
+//   ak-forge workflow run <wf> [--ref b] [-f k=v]... (GitLab: --ref only, a new pipeline on it)
 // The forge (backend _forge-github.ts or _forge-gitlab.ts): git.forge, else the origin host (github.com[-*],
 // ssh.github.com, gitlab.com[-*]; no origin or no host: github), else gitlab when glab is logged in to that host, else
 // github (gh resolves SSH aliases and GHE hosts itself); none only for an invalid git.forge. git.forgeHost replaces the
 // host. which prints "<github|gitlab|none> <host> <path or ->" (--offline: no glab probe). GitHub, every verb but
 // which and project, unless GH_TOKEN or GITHUB_TOKEN is set: gh runs as the repo's account (git config github.user,
 // else the login GitHub's ssh greeting names for an SSH origin, cached 24 h under $TMPDIR, a miss 1 h) through its
-// gh auth token --user as GH_TOKEN; an account gh has no token for: one stderr line, the active account.
+// gh auth token --user as GH_TOKEN; an account gh has no token for: one stderr line, the active account. The CI verbs
+// (rate, runners, run …, workflow run) run instead as the GitHub App git.ciApp names in .agent-kit/config.local.json
+// only ({envFile, keyFile}: APP_ID and INSTALLATION_ID, the app's private key; github.com only): an installation token
+// minted in Node for this repository alone (actions: write, metadata: read; runners adds organization_self_hosted_runners:
+// read), gh's GH_TOKEN for this process only (AK_FORGE_APP_TOKEN, AK_FORGE_APP_BOT: one ak-branch-ci already minted, "-":
+// the login, silently); unreadable files, a refused token, an unread app name for workflow run or a call the app may not
+// make (a 404 the login gets too stays a 404): one stderr line `ak-forge: CI calls use your gh login (<reason>)`, then
+// the login. rate as the app adds login: the login's {remaining,reset}.
 // <ref>: n, #n, https://github.com/<o>/<r>/pull/<n>; GitLab: !n, https://<host>/<path>/-/merge_requests/<n> of this
 // project (a trailing /…, ?… or #… is fine). project: the merge settings (GitHub: {path}). pr view without <ref>: the
-// current branch's PR. JSON on stdout (pr view, list, create, checks, comments, run list, workflow run), one-line errors on stderr.
+// current branch's PR. JSON on stdout (pr view, list, create, checks, comments, run list, run view, workflow run), one-line
+// errors on stderr. rate: {remaining,reset} of the API limit (GitHub core; reset in epoch seconds; GitLab: nulls, no
+// glab call). runners: the origin owner's self-hosted runners [{name,status,busy}]; run active <wf>: its queued and
+// in-progress runs [{id,hosted}] (hosted: a job label names a GitHub-hosted image); run notes <job>: the job's
+// annotation messages. run list --workflow: that workflow's runs only (GitLab: not read, its pipelines); --manual: only the
+// runs workflow run starts (GitHub: event workflow_dispatch; GitLab: source api). run cancel <id>:
+// cancels a queued or running run (GitLab: a pipeline). run view <id> (GitLab: a pipeline id): {id,status,conclusion,url,headSha,jobs:[{id,name,conclusion,url,started}]}.
 // pr merge: only the head --sha names merges (the one its checks passed on: ak-pr-wait's "green … at <sha>"); another
 // head is exit 6 before the merge, and the forge refuses one that moves after (gh --match-head-commit, glab --sha).
 // The backend picks the merge method and the default subject (GitHub: squash, "<title> (#<n>)" without
@@ -36,13 +52,16 @@ import { fileURLToPath } from "node:url";
 import { akConfig, at, onPath, run, runBin, text, tmpDir } from "../lib.ts";
 import { clean, cut, die, err, forge, json, out } from "./_forge.ts";
 
-const USAGE = ` Usage: ak-forge which [--offline] | auth | me | project
+const USAGE = ` Usage: ak-forge which [--offline] | auth | me | project | rate | runners (GitHub)
    ak-forge pr view [<ref>] | pr list [--head b] [--base b] [--state open|merged|closed|all] [--limit n]
-   ak-forge pr create --base b --head h --title-file f --body-file f [--no-squash] | pr edit <ref> [--title-file f] [--body-file f] [--base b]
+   ak-forge pr create --base b --head h --title-file f --body-file f [--no-squash] [--draft] | pr ready <ref>
+   ak-forge pr edit <ref> [--title-file f] [--body-file f] [--base b]
    ak-forge pr checks|comments|checkout <ref> | pr diff <ref> [--name-only]
    ak-forge pr merge <ref> --sha s --body-file f [--subject-file f] [--delete-branch] | pr rebase <ref> (GitLab)
-   ak-forge run rerun <id> [--failed] | run log <id> | run list --branch b [--limit n] | run watch <id> (GitHub)
-   ak-forge workflow run <wf> [-f k=v]... (GitHub)`;
+   ak-forge run rerun <id> [--failed] | run log <id> | run list --branch b [--workflow wf] [--manual] [--limit n] | run view <id>
+   ak-forge run cancel <id> | run watch <id> (GitHub)
+   ak-forge run active <wf> | run notes <job id> (GitHub)
+   ak-forge workflow run <wf> [--ref b] [-f k=v]... (GitLab: --ref only, a new pipeline on it)`;
 const usage = (): never => die(USAGE, 64);
 
 // resolve(probe): the forge, its host and path, bad (an invalid git.forge) and ssh (the SSH origin as ssh arguments).
@@ -124,15 +143,19 @@ const be = f.name === "gitlab" ? await import("./_forge-gitlab.ts") : await impo
 if (!onPath(be.cli)) die(`ak-forge: ${be.cli} not found; ak-doctor requirement '${be.cli} present'`, 3);
 if (f.name === "gitlab" && f.path === "-") die("ak-forge: no origin remote; cannot name the GitLab project", 5);
 // GitHub: GH_REPO is gh's -R for every call (gh api too, which has no -R; pr view without a ref still reads the branch),
-// only when origin is the only remote: beside another (a fork's upstream) gh's own choice stands (set-default, else upstream first).
-if (f.name === "github" && f.repo && cut(run("git", ["remote"]).stdout) === "origin") process.env.GH_REPO = f.repo;
-// GitHub: gh runs as the repo's account unless a token is already set (project on GitHub makes no gh call).
+// only when origin is the only remote: beside another (a fork's upstream) gh's own choice stands (set-default, else upstream
+// first), unless AK_FORGE_ORIGIN=1 (ak-branch-ci: CI on the repository it pushed to).
+if (f.name === "github" && f.repo && (process.env.AK_FORGE_ORIGIN === "1" || cut(run("git", ["remote"]).stdout) === "origin")) process.env.GH_REPO = f.repo;
+// GitHub: gh runs as the repo's account unless a token is already set (project on GitHub makes no gh call); a CI verb
+// as the git.ciApp GitHub App when one is configured (_forge-app.ts).
 if (f.name === "github" && argv[0] !== "project" && !process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) {
   const [login, from] = account(f.ssh);
   const t = login ? run("gh", ["auth", "token", "--user", login]) : undefined;
   const tok = t?.status === 0 ? t.stdout.trim() : "";
   if (tok) process.env.GH_TOKEN = tok; // every later gh call inherits it
   else if (login) err(`ak-forge: gh account "${login}" (from ${from}) is not logged in to gh (gh auth login); using the active account\n`); // sync: a later exit loses nothing
+  const key = ["pr", "run", "workflow"].includes(argv[0]) ? `${argv[0]} ${argv[1]}` : argv[0];
+  if (/^(rate|runners|run (rerun|log|list|view|cancel|watch|active|notes)|workflow run)$/.test(key)) await (await import("./_forge-app.ts")).useApp(key === "workflow run", key === "runners");
 }
 
 // opts(val, bare, args): the flags with a value and the bare flags given (o), and the other arguments (pos).
@@ -169,14 +192,18 @@ if (verb === "pr" || verb === "run" || verb === "workflow") {
   if (args.length < 1) usage();
   verb = `${verb} ${args[0]}`;
   args = args.slice(1);
-} else if (!["auth", "me", "project"].includes(verb)) usage();
+} else if (!["auth", "me", "project", "rate", "runners"].includes(verb)) usage();
 
 switch (verb) {
   case "auth":
   case "me":
   case "project":
+  case "rate":
+  case "runners":
     if (args.length) usage();
     if (verb === "me") be.forgeMe();
+    else if (verb === "runners") be.forgeRunners();
+    else if (verb === "rate") be.forgeRate();
     else if (verb === "project") be.forgeProject();
     else if (!be.forgeAuth()) die(`ak-forge: ${be.cli} is not authenticated; run ${be.login()}`, 4);
     break;
@@ -194,7 +221,7 @@ switch (verb) {
     break;
   }
   case "pr create": {
-    opts(["--base", "--head", "--title-file", "--body-file"], ["--no-squash"], args);
+    opts(["--base", "--head", "--title-file", "--body-file"], ["--no-squash", "--draft"], args);
     count(0);
     if (!o["--base"] || !o["--head"]) usage();
     const title = file(o["--title-file"]);
@@ -202,7 +229,7 @@ switch (verb) {
     if (!title) usage();
     clean(title);
     clean(body);
-    be.forgePrCreate(o["--base"], o["--head"], title, o["--body-file"], !!o["--no-squash"]);
+    be.forgePrCreate(o["--base"], o["--head"], title, o["--body-file"], !!o["--no-squash"], !!o["--draft"]);
     break;
   }
   case "pr edit": {
@@ -227,11 +254,12 @@ switch (verb) {
   case "pr checks":
   case "pr comments":
   case "pr checkout":
+  case "pr ready":
   case "pr rebase": {
     opts([], [], args);
     count(1);
     const n = ref(pos[0]);
-    ({ "pr checks": be.forgePrChecks, "pr comments": be.forgePrComments, "pr checkout": be.forgePrCheckout, "pr rebase": be.forgePrRebase })[verb](n);
+    ({ "pr checks": be.forgePrChecks, "pr comments": be.forgePrComments, "pr checkout": be.forgePrCheckout, "pr ready": be.forgePrReady, "pr rebase": be.forgePrRebase })[verb](n);
     break;
   }
   case "pr diff":
@@ -277,11 +305,34 @@ switch (verb) {
     be.forgeRunLog(pos[0]);
     break;
   case "run list":
-    opts(["--branch", "--limit"], [], args);
+    opts(["--branch", "--workflow", "--limit"], ["--manual"], args);
     count(0);
     if (!o["--branch"]) usage();
     num(o["--limit"] ?? "20");
-    be.forgeRunList(o["--branch"], o["--limit"] ?? "20");
+    be.forgeRunList(o["--branch"], o["--limit"] ?? "20", o["--workflow"] ?? "", !!o["--manual"]);
+    break;
+  case "run cancel":
+    opts([], [], args);
+    count(1);
+    num(pos[0]);
+    be.forgeRunCancel(pos[0]);
+    break;
+  case "run view":
+    opts([], [], args);
+    count(1);
+    num(pos[0]);
+    be.forgeRunView(pos[0]);
+    break;
+  case "run active":
+    opts([], [], args);
+    count(1);
+    be.forgeRunActive(pos[0]);
+    break;
+  case "run notes":
+    opts([], [], args);
+    count(1);
+    num(pos[0]);
+    be.forgeRunNotes(pos[0]);
     break;
   case "run watch":
     opts([], [], args);
@@ -292,14 +343,16 @@ switch (verb) {
   case "workflow run": {
     // -f repeats, so not through opts
     const fields: string[] = [];
+    let ref = "";
     for (let i = 0; i < args.length; i++) {
-      if (args[i] !== "-f") pos.push(args[i]);
+      if (args[i] === "--ref" && /^[A-Za-z0-9._/-]+$/.test(args[i + 1] ?? "")) ref = args[++i];
+      else if (args[i] !== "-f") pos.push(args[i]);
       else if (/^[A-Za-z0-9_.-]+=/.test(args[i + 1] ?? "")) fields.push(args[++i]);
       else usage();
     }
     count(1);
     if (!pos[0] || pos[0].startsWith("-")) usage();
-    be.forgeWorkflowRun(pos[0], fields);
+    be.forgeWorkflowRun(pos[0], fields, ref);
     break;
   }
   default:

@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "sed without -i reads; the redirect writes out.txt",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "sed 's/a/b/' .env > out.txt"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

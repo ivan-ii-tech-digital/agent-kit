@@ -1,6 +1,6 @@
 ---
 name: release
-description: Open the promotion PR from the development branch to the production branch (`branchStrategy.development` → `branchStrategy.production`; the development branch falls back to `origin/HEAD`, then the first `protectedBranches` entry, then `main`, production to `main`) — checks a clean, up-to-date checkout and green CI gates; in a plugin marketplace repo that versions at release (`plugins/` plus `scripts/check-release-bump.mjs`) it also prepares the version bumps (a release-prep PR) and enforces the release-bump rule; the PR body comes from the new CHANGELOG sections. Stops at a PR URL. Never merges, not even via merge-pr.
+description: Open the promotion PR from the development branch to the production branch (`git.branches.development` → `git.branches.production`; the development branch falls back to `origin/HEAD`, then the first `git.branches.protected` entry, then `main`, production to `main`) — checks a clean, up-to-date checkout and green CI gates; in a plugin marketplace repo that versions at release (`plugins/` plus `scripts/check-release-bump.mjs`) it also prepares the version bumps (a release-prep PR) and enforces the release-bump rule; the PR body comes from the new CHANGELOG sections. Stops at a PR URL. Never merges, not even via merge-pr.
 disable-model-invocation: true
 model: sonnet
 ---
@@ -13,7 +13,7 @@ Open one promotion PR from `<FROM>` to `<TO>`. In a plugin marketplace repositor
 ak-git-sync --print-config
 ```
 
-It resolves the config (`config.local.json` merged over `config.json`, every fallback applied; no config prints the defaults) and changes nothing. Call `default=` `<FROM>`, `production=` `<TO>`, `require_clean_ci=` `<CI>` and `worktrees_root=` `<WT_ROOT>`. `<FROM>` equals `<TO>` → refuse: `Not releasing: development and production are both <FROM>; set branchStrategy.development and branchStrategy.production in .agent-kit/config.json.` Run every later command from the repository root (`git rev-parse --show-toplevel`).
+It resolves the config (`config.local.json` merged over `config.json`, every fallback applied; no config prints the defaults) and changes nothing. Call `default=` `<FROM>`, `production=` `<TO>`, `require_clean_ci=` `<CI>` and `worktrees_root=` `<WT_ROOT>`. `<FROM>` equals `<TO>` → refuse: `Not releasing: development and production are both <FROM>; set git.branches.development and git.branches.production in .agent-kit/config.json.` Run every later command from the repository root (`git rev-parse --show-toplevel`).
 
 ## Step 1: Clean, current checkout on `<FROM>`
 
@@ -36,7 +36,7 @@ git cat-file -e "origin/<FROM>:plugins" 2>/dev/null && git cat-file -e "origin/<
   echo plugin-repo || echo plain-repo
 ```
 
-`<MB>` is the printed merge-base sha; type it literally in later commands (shell variables do not survive between Bash calls). A repository with `plugins/` but no `scripts/check-release-bump.mjs` is a plain repo here; say in the report: `versions not bumped: a plugin marketplace repo that versions at release copies scripts/check-release-bump.mjs from the public II-Tech-Ivan-Ivanov/agent-kit repository into its own scripts/`.
+`<MB>` is the printed merge-base sha; type it literally in later commands (shell variables do not survive between Bash calls). A repository with `plugins/` but no `scripts/check-release-bump.mjs` is a plain repo here; say in the report: `versions not bumped: a plugin marketplace repo that versions at release copies scripts/check-release-bump.mjs from the public ivan-ii-tech-digital/agent-kit repository into its own scripts/`.
 
 **Plain repo:** `git diff --quiet "origin/<TO>" "origin/<FROM>"` exits 0 → refuse: `Not releasing: origin/<FROM> has no content that origin/<TO> lacks; nothing to promote.` Otherwise collect the promoted commits with `git log --no-merges --format='%h %s' "<MB>..origin/<FROM>"` and go to Step 3.
 
@@ -91,9 +91,9 @@ node scripts/check-release-bump.mjs "origin/<TO>" "origin/<FROM>"
 
    Exit 1 → refuse: `Not releasing: <its FAIL lines>; fix them through a normal PR.` Otherwise each line is `<p><TAB><OLD or "new"><TAB><size><TAB><new>` for a Step 2 plugin still on `<OLD>` (a new plugin keeps its version, size `keep`). No line → refuse: `Not releasing: the release-bump check fails with nothing left to bump: <its FAIL lines>; fix them through a normal PR.`
 2. In a temporary worktree, never by switching this checkout: `git worktree add -b release/bump-<YYYYMMDD> "<WT_ROOT>/release-bump-<YYYYMMDD>" origin/<FROM>` (if that branch exists locally or on origin, append `-2`, `-3`, … to the branch and to the path alike). Call the path `<BWT>`.
-3. There, apply the plan: `(cd "<BWT>" && node scripts/check-release-bump.mjs --apply "origin/<TO>")`. One commit, subject `release: bump <p>@<new>, <q>@<new>, …`. `(cd "<BWT>" && node scripts/check-release-bump.mjs "origin/<TO>")` must now exit 0; otherwise remove the worktree and branch, and refuse with its FAIL lines. Push with `git -C "<BWT>" push -u origin <branch>`, open a PR into `<FROM>` (`ak-forge pr create`, title and body each written to a temporary file) with that title and a body listing each plugin's `<OLD or "new"> → <new> (<size>)`, then `git worktree remove "<BWT>"` and `git branch -D <branch>` (the PR keeps the remote branch).
+3. There, apply the plan: `(cd "<BWT>" && node scripts/check-release-bump.mjs --apply "origin/<TO>")`. One commit, subject `release: bump <p>@<new>, <q>@<new>, …`. `(cd "<BWT>" && node scripts/check-release-bump.mjs "origin/<TO>")` must now exit 0; otherwise run `ak-git-sync --remove "<BWT>"` (no `--branch`: `release/*` branches are protected and never deleted; its checks keep the worktree while the bump commit is in no other ref: relay a `kept:` line as printed), and refuse with its FAIL lines and the branch name. Push with `git -C "<BWT>" push -u origin <branch>`, open a PR into `<FROM>` (`ak-forge pr create`, title and body each written to a temporary file) with that title and a body listing each plugin's `<OLD or "new"> → <new> (<size>)`, then `ak-git-sync --remove "<BWT>"` (the pushed bump commit is on origin, so the worktree goes; the protected `release/bump-*` branch stays for the PR; a `kept:` line is relayed as printed).
 
-   Any other failure after `worktree add` (apply, commit, push, `ak-forge pr create`): remove `<BWT>` (`--force` only before the commit, whose edits `--apply` regenerates). Keep the branch when it holds the bump commit, and refuse with the error and the branch name.
+   Any other failure after `worktree add` (apply, commit, push, `ak-forge pr create`): before the commit, drop the edits `--apply` regenerates (`git -C "<BWT>" checkout -- .`), then `ak-git-sync --remove "<BWT>"`; after it the same, which keeps the worktree too while no other ref holds the bump commit. The `release/bump-*` branch always stays (`release/*` is protected). Relay a `kept:` line as printed, and refuse with the error and the branch name.
 4. Stop with: `Release prep PR: <url>. Merge it, then run /release again to open the promotion PR.`
 
 ## Step 6: Build the PR
@@ -128,7 +128,7 @@ ak-forge pr create --base "<TO>" --head "<FROM>" --title-file "<title file>" --b
 Release PR: <url>
 Title:      <title>
 Plugins:    <p> <OLD> → <NEW>, …   (plain repo: Commits: <n>)
-Checks:     CI gates <k/k passed | skipped (requireCleanCI false) | none configured>; release-bump <PASS | skipped: not a plugin marketplace repo>
+Checks:     CI gates <k/k passed | skipped (release.requirePassingChecks false) | none configured>; release-bump <PASS | skipped: not a plugin marketplace repo>
 ```
 
 End with: `Merging is your action: review the PR and merge it yourself once its checks are green — with a merge commit, never squash or rebase, so <FROM> stays an ancestor of <TO>. From the terminal, pass the body explicitly so GitHub writes no default message: gh pr merge <number> --merge --match-head-commit <sha> --subject "<title> (#<number>)" --body "Promotes <FROM> → <TO>." (<sha> the head you reviewed); in the web UI, check the commit message holds no Co-authored-by line.` On GitLab (`ak-forge which` prints `gitlab` first) the terminal part reads instead: `From the terminal: glab mr merge <number> --auto-merge=false --yes --message "Merge branch '<FROM>' into '<TO>'" (no --squash); in the web UI, leave squash and "Delete source branch" unticked (the kit opened the MR with both off, so <FROM> stays) and check the message holds no Co-authored-by line.`

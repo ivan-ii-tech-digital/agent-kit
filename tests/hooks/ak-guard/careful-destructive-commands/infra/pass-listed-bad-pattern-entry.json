@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "config": {
+    "guardrails": {
+      "destructiveCommands": [
+        "(["
+      ]
+    }
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "./scripts/reset-db.sh --yes"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

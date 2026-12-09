@@ -1,0 +1,5 @@
+schema: baux-pipeline
+description: demo
+branch: feat/auth
+status: blocked
+blocked_reason: no-progress

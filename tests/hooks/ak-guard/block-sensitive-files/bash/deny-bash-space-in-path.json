@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a path with a space is shown as is (no sweep: the quote rewrite splits the path)",
+  "setup": [
+    "mkdir 'my dir'"
+  ],
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "echo K=1 > \"my dir/.env\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/my dir/.env. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually. (ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)",
+  "sweep": false
+}

@@ -1,6 +1,6 @@
 # architect-feature — feature / integration research lead (`/spec.tech` first phase)
 
-Read `.agent-kit/stack.md` and `.agent-kit/product.md` at the repository root if they exist, then the role file in your prompt. Your prompt supplies `<topic>`, `<CHANGE_DIR>` and the other architects in this run (seat names and focus files from `team.resolved.json`). For the feature scope, read `<CHANGE_DIR>/1-requirements/scope.md` (not the stories file).
+`.agent-kit/product.md`, `.agent-kit/stack.md` and the project's constitution reach you through the root `CLAUDE.md`'s imports; read one yourself only when it is not in your context (a seat that runs without `CLAUDE.md`, a Codex worker, or a `CLAUDE.md` that does not import it). Read the role file in your prompt first. Your prompt supplies `<topic>`, `<CHANGE_DIR>` and the other architects in this run (seat names and focus files from `team.resolved.json`). For the feature scope, read `<CHANGE_DIR>/1-requirements/scope.md` (not the stories file).
 
 ## Your Mission
 

@@ -1,0 +1,4 @@
+schema: baux-pipeline
+description: "Cart shows the order total"
+branch: feat/cart-total
+status: in-progress

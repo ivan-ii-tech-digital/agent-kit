@@ -1,0 +1,15 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-protection.ts",
+  "description": "The edited path is compared with the loader's file after both are normalized (a .. segment here; a drive letter on Windows): an ordinary edit of the config read now does not ask as one that hides it",
+  "config": { "review": {} },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/sub/../.agent-kit/config.json",
+      "old_string": "\"review\": {}",
+      "new_string": "\"review\": { \"pathChecklists\": {} }"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

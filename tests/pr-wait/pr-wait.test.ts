@@ -1,6 +1,7 @@
 // Proves ak-pr-wait (ak-git) offline: a gh stub replays one scripted JSON line per call (the last line repeats)
 // and AK_PR_WAIT_SLEEP_LOG logs each wait. Covers green after pending (one line per state change), fail fast, zero checks
-// then start, zero checks forever, a late-registering check after green, timeout, merged / closed meanwhile,
+// then start, zero checks forever (CI expected, not expected, or not told: "no checks expected" only when every workflow
+// at the head skips the PR's files), a late-registering check after green, timeout, merged / closed meanwhile,
 // --sync with an ak-git-sync stub that succeeds or fails, --sync's remote head delete (a merged feature branch goes;
 // develop, main, a moved tip, a fork and an already-gone branch stay), gh not authenticated, gh or node not installed,
 // checks output that is not a list (a forge failure, never green), and bad arguments.
@@ -28,6 +29,8 @@ const fs = require("fs"), cp = require("child_process");
 const F = process.env.FAKE, a = process.argv.slice(2);
 const key = a[0] + " " + a[1];
 if (key === "auth status") process.exit(fs.existsSync(F + "/noauth") ? 1 : 0);
+if (key === "pr diff") { const d = fs.existsSync(F + "/diff") ? fs.readFileSync(F + "/diff", "utf8") : null; if (d === null) process.exit(1); process.stdout.write(d); process.exit(0); }
+if (a[0] === "api" && /[/]annotations$/.test(a[1])) { const p = F + "/notes." + a[1].split("/").at(-2); process.stdout.write(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "[]\\n"); process.exit(0); }
 const k = key === "pr view" ? "view" : key === "pr checks" ? "checks" : null;
 if (!k) process.exit(1);
 let f = ".";
@@ -63,6 +66,20 @@ git(P, "checkout", "-q", "feat/moved");
 git(P, "commit", "-q", "--allow-empty", "-m", "late");
 git(P, "push", "-q", "origin", "feat/moved");
 git(P, "checkout", "-q", "main");
+// wfHead(files): a commit (off main, not on any branch) holding these .github/workflows files; its sha
+function wfHead(files: Record<string, string>): string {
+  git(P, "checkout", "-q", "--detach", "main");
+  mkdirSync(join(P, ".github/workflows"), { recursive: true });
+  for (const [f, s] of Object.entries(files)) writeFileSync(join(P, ".github/workflows", f), s);
+  git(P, "add", ".github");
+  git(P, "commit", "-q", "-m", "workflows");
+  const sha = git(P, "rev-parse", "HEAD");
+  git(P, "checkout", "-q", "main");
+  return sha;
+}
+const ciSkipsDocs = wfHead({ "ci.yml": "on:\n  pull_request:\n    paths-ignore: ['docs/**']\n  workflow_dispatch:\n", "nightly.yml": "on:\n  schedule:\n    - cron: '0 3 * * *'\n" });
+const ciUnread = wfHead({ "ci.yml": "on:\n  pull_request:\n    paths: ['src/?.ts']\n" });
+const viewAt = (sha: string) => `{"state":"OPEN","mergeCommit":null,"headRefOid":"${sha}","headRefName":"feat/x","baseRefName":"develop"}`;
 const remoteHas = (b: string) => git(P, "ls-remote", "origin", `refs/heads/${b}`) !== "";
 
 // Scenario steps are deferred to the next test, so each test runs its scenario in order.
@@ -124,12 +141,51 @@ t("fail fast: one checks call, no wait", () => {
   assert.ok(!existsSync(join(F, "sleep.log")));
 });
 
+act(() => {
+  F = join(tmp, `case${++n}`);
+  mkdirSync(F);
+  writeFileSync(join(F, "checks"), `[{"name":"gates","bucket":"fail","link":"${L}"},{"name":"e2e","bucket":"cancel","link":"${L}"}]\n`);
+  writeFileSync(join(F, "notes.2"), '[{"message":"Process completed with exit code 1."},{"message":"FAIL public-export"},{"message":"FAIL ts-unit"}]\n');
+  call({ FAKE: F, AK_PR_WAIT_SLEEP_LOG: join(F, "sleep.log") }, stubPath, ["7"]);
+});
+t("fail: a failed job's FAIL line names the gates its annotations name; a cancelled one stays as it was", () =>
+  assert.deepEqual(out.split("\n").filter((l) => l.startsWith("FAIL")), [`FAIL gates ${L} (public-export, ts-unit)`, `FAIL e2e ${L} (cancelled)`], out));
+
+act(() => {
+  F = join(tmp, `case${++n}`);
+  mkdirSync(F);
+  writeFileSync(join(F, "checks"), `[{"name":"gates","bucket":"fail","link":"${L}"}]\n`);
+  writeFileSync(join(F, "notes.2"), '[{"message":"FAIL pins"},{"message":"FAIL audit, secrets, pins"}]\n');
+  call({ FAKE: F, AK_PR_WAIT_SLEEP_LOG: join(F, "sleep.log") }, stubPath, ["7"]);
+});
+t("fail: a packed annotation (past GitHub's 10 per step) names each of its gates once", () =>
+  assert.deepEqual(out.split("\n").filter((l) => l.startsWith("FAIL")), [`FAIL gates ${L} (pins, audit, secrets)`], out));
+
 act(() => run(`NOCHECKS\n${pass}`, null, "7"));
 t("zero checks, then CI starts", () => expectRun(0, "no checks yet", "green: 1/1 checks"));
 t("zero checks: waited 60 s once", () => assert.equal(sleepLog().filter((l) => l === "60").length, 1));
 
 act(() => run("[]", null, "7"));
 t("zero checks forever", () => expectRun(3, "no checks: CI has not started"));
+
+act(() => run("[]", viewAt(ciSkipsDocs), "7"));
+t("zero checks, no diff readable: cannot tell", () => expectRun(3, "no checks: CI has not started"));
+function runDiff(view: string, diff: string): void {
+  F = join(tmp, `case${++n}`);
+  mkdirSync(F);
+  writeFileSync(join(F, "checks"), "[]\n");
+  writeFileSync(join(F, "view"), view + "\n");
+  writeFileSync(join(F, "diff"), diff);
+  call({ FAKE: F, AK_PR_WAIT_SLEEP_LOG: join(F, "sleep.log") }, stubPath, ["7"]);
+}
+act(() => runDiff(viewAt(ciSkipsDocs), "docs/a.md\ndocs/b.md\n"));
+t("zero checks, every workflow skips the files: none expected (exit 9) with the head", () =>
+  expectRun(9, `no checks expected at ${ciSkipsDocs}: no GitHub Actions workflow runs for this change`));
+act(() => runDiff(viewAt(ciSkipsDocs), "docs/a.md\nsrc/a.ts\n"));
+t("zero checks, a workflow matches: names it, exit 3", () =>
+  expectRun(3, "no checks: workflows match this change (.github/workflows/ci.yml), but none started; see the forge's status page"));
+act(() => runDiff(viewAt(ciUnread), "docs/a.md\n"));
+t("zero checks, a workflow it cannot read: cannot tell, exit 3", () => expectRun(3, "no checks: CI has not started"));
 
 act(() => run(`${pass}\n[{"name":"gates","bucket":"pass","link":"${L}"},{"name":"late","bucket":"pending","link":"${L}"}]\n[{"name":"gates","bucket":"pass","link":"${L}"},{"name":"late","bucket":"skipping","link":"${L}"}]`, null, "7", "--interval", "0"));
 t("late-registering check after green", () => expectRun(0, "pending: late (1/2)", "green: 2/2 checks"));

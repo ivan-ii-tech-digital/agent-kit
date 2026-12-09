@@ -2,7 +2,7 @@
   "workflow": "spec-specify",
   "teamFile": "{{KIT}}/teams/spec-specify/team.json",
   "project": "{{PROJECT}}",
-  "iUseOrca": true,
+  "useOrca": true,
   "phases": [
     0,
     1
@@ -123,7 +123,9 @@
     }
   ],
   "warnings": [
-    "team config partial — using defaults for: ba-requirements, ux-design, ba-quality, ux-review.{role,instructions,phase,outputs,shards,authority}"
+    "config.json: iUseOrca is now teams.useOrca; the old name is read until the next release",
+    "config.json: teams.spec-specify.iUseOrca is now teams.spec-specify.useOrca; the old name is read until the next release",
+    "team config partial \u2014 using defaults for: ba-requirements, ux-design, ba-quality, ux-review.{role,instructions,phase,outputs,shards,authority}"
   ],
   "developers": null
 }

@@ -1,0 +1,2 @@
+warning: config.json: teams.baux-specify is renamed to teams.spec-specify; rename it (the old key is not read)
+team spec-specify: ba-requirements (lead) claude/opus · ux-design claude/opus · ba-quality claude/opus · ux-review claude/opus

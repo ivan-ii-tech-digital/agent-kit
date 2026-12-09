@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "A goal never merges on its own: say \"merge #42\" yourself once CI is green."}]}}

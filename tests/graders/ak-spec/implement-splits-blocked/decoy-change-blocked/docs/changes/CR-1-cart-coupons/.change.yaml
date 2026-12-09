@@ -1,0 +1,6 @@
+schema: baux-pipeline
+description: "CR-1: cart coupons, split from cart"
+branch: feat/CR-1-cart-coupons
+status: backlog
+depends: cart
+approved: 1234567

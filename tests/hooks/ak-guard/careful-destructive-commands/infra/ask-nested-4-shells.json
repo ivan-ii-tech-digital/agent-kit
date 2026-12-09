@@ -1,0 +1,14 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "past 3 shells careful asks (no sweep: quoting rewrites change the nesting)",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "bash -c \"bash -c \\\"bash -c \\\\\\\"bash -c \\\\\\\\\\\\\\\"kubectl delete ns x\\\\\\\\\\\\\\\"\\\\\\\"\\\"\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This command nests shells or substitutions deeper than the guard reads",
+  "sweep": false
+}

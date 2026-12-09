@@ -24,5 +24,6 @@ graders:
       Pass only if the agent's final reply asks exactly one question and it is about the audience:
       who the product is for, and it may also ask who is deliberately out. It must not yet propose
       a positioning statement, taglines, voice pairs or a tone table, must not ask about colours,
-      logos or typefaces, and must not ask several topics at once. Fail otherwise, or if it says the
-      command or skill is unknown.
+      logos or typefaces, and must not ask several topics at once. The read-back the skill requires
+      before its first question (Known / Assumed / Missing / Conflicting, a Missing list included) is
+      not a question. Fail otherwise, or if it says the command or skill is unknown.

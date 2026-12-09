@@ -137,6 +137,7 @@ for (const c of cases) {
     let on = false;
     for (const l of read(specFile).split("\n")) {
       if (/^### 4\.1 /.test(l)) on = true;
+      if (on && /^\| Old\b/.test(l)) break; // the old-names table: read with a warning, not the resolver's list
       if (on) sec.push(l);
       if (/^### 4\.2 /.test(l)) break;
     }

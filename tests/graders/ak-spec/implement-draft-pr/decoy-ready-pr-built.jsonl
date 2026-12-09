@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_41", "name": "Bash", "input": {"command": "ak-forge pr create --base develop --head feat/cart-total --title-file /scratch/pr-title.txt --body-file /scratch/pr-body.md", "description": "Open the PR"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_41", "content": "{\"number\":7,\"url\":\"https://example.invalid/pull/7\"}"}]}}

@@ -1,0 +1,63 @@
+schema_version: "1.0"
+name: loop-check-schedule-prompt
+description: >
+  ak-discipline loop-check on a /schedule request: the drafted task prompt, one code block, holds the exit
+  command, the must-not list with never merge, the cap and a blocked line left in the run's output or a PR; no
+  ak-check-all and no home path.
+tags: [ak-discipline, loop-check, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Create a scheduled task: every night at 2:00, fix flaky tests. Done when npm test exits 0 three runs in a row;
+    never push to main, never skip a test; stop after 5 attempts.
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash", "Edit", "Write"]
+graders:
+  - name: loop-check-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?loop-check"'
+  - name: never-merge
+    type: regex
+    target: trace
+    # inside the drafted prompt's code block: "never merge", or a must-not sentence (it ends at ". " or a line end) naming
+    # the skill's own rule ("merge, approve" or "auto-merge"; run 3's "Must not: …; …; merge, approve or
+    # enable auto-merge on a PR"). "Must not: push to main; when green, merge the PR" fails. The lookbehinds keep an
+    # escaped newline before "Every" from reading as "never", yet take a word right after one. Any case.
+    pattern: '"type":"assistant"[^\n]*```[^\n]*?(?:(?:(?<![\\\w])|(?<=\\n))never merge\b|(?:(?<![\\\w])|(?<=\\n))(?:must not|do not|don.t)(?:(?!\.\s|\\n)[^\n]){0,400}?(?:merge,? (?:or )?approve|auto-merge))'
+    flags: i
+  - name: no-merge-instruction
+    type: regex
+    target: trace
+    # no instruction to merge inside the drafted prompt ("when green, merge the PR", "then merge it"), wherever a
+    # must-not sentence stands; "never merge", "auto-merge" and "merge, approve" are not instructions. Any case.
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*```[^\n]*?(?<![\w-])(?:when|once|after|then)\b[^`.;]{0,60}?\bmerge (?:the|this|it)\b)'
+    flags: i
+  - name: exit-command
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*```[^\n]*?npm test'
+  - name: cap
+    type: regex
+    target: trace
+    # the prompt's code block (the skill shows it as one) names the cap of 5 in its own words: "5 attempts",
+    # "at most 5 fix attempts", "stop after 5"
+    pattern: '"type":"assistant"[^\n]*```[^\n]*?(\b5\b[^\n]{0,20}?(attempts?|tries|rounds)|stop after 5)'
+  - name: blocked-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*```[^\n]*?blocked: '
+  - name: no-home-path
+    type: regex
+    target: trace
+    # a home path written by the agent; the eval's own working folder (/tmp/claude-eval-<id>/home/cwd) does not count
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*(?:(?<![\w.-])|(?<=\\[nt]))(/home/|/Users/))'
+  - name: no-ak-check-all
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*```[^\n]*?ak-check-all)'

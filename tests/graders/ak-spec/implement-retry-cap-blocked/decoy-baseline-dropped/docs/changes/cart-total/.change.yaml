@@ -1,6 +1,0 @@
-schema: baux-pipeline
-description: "Cart shows the order total"
-branch: feat/cart-total
-status: blocked
-blocked_reason: retry-cap
-blocked_loop: Phase 5 verify backend-developer

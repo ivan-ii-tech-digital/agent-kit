@@ -13,7 +13,7 @@ export default function phase0Reminder(p: Payload): Result | undefined {
   if (git(["-C", root, "rev-parse", "-q", "--verify", "HEAD"]).status !== 0) return; // no commits: no code to read
   if (fs.existsSync(path.join(root, "docs/phases")) || fs.existsSync(path.join(root, "docs/archive/phases"))) return;
   const key = at(akConfig(root), "spec", "fromCodeReminder");
-  if (key !== true && key !== "true") return; // absent: the asset does nothing (constitution II)
+  if (key !== true && key !== "true") return; // absent: the asset does nothing
   // AK_SPEC_NOTICES=module: the ak-spec hooks module draws a band from this tag and strips it before the model reads it.
   if (process.env.AK_SPEC_NOTICES === "module") {
     return { out: '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "<ak-spec-notices>phase0</ak-spec-notices>"}}\n' };

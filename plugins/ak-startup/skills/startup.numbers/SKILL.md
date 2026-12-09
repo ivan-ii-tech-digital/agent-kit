@@ -1,7 +1,6 @@
 ---
 name: startup.numbers
-description: Runway, unit economics and bottom-up market size computed by a script from the user's inputs; never cap tables or SAFEs.
-disable-model-invocation: true
+description: "Use when the user asks for runway, unit economics or market size: computed by a script from the user's inputs; never cap tables or SAFEs."
 argument-hint: runway|unit|market [figures]
 ---
 

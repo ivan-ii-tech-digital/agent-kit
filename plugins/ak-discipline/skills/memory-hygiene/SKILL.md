@@ -72,9 +72,9 @@ Markdown the chat renders; the emoji carry the colour.
 
 | Choice | What happens |
 | --- | --- |
-| ➡️ move | The shown text is written into the target; the memory is removed after a backup |
+| ➡️ move | The shown text is written into the target; the memory is removed |
 | 📌 keep | Nothing changes |
-| 🗑️ delete | The memory is removed after a backup; nothing is written |
+| 🗑️ delete | The memory is removed; nothing is written |
 | ✂️ split | The project part is written into the target; the memory is cut to its personal part |
 
 Any choice on any row; nothing happens before your answer.
@@ -119,7 +119,7 @@ Never edit, write or delete a memory file yourself: `ak-memory` does it and keep
 
 ## 6. Report
 
-Files edited (with sections), memories removed, the backup path `ak-memory` printed, memories kept, the
+Files edited (with sections), memories removed, memories kept, the
 `dangling:` links and `index still mentions …` lines it printed, and: not committed: `/commit-pr` ships it.
 
 If `ak-memory` is not found, say to enable `ak-discipline@agent-kit` and stop.

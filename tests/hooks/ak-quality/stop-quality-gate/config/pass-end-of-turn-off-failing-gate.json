@@ -1,0 +1,33 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "mkdir -p {{PROJ}}/.tmp",
+    "printf '%s\\n' {{PROJ}}/a.ts > {{PROJ}}/.tmp/agent-kit-edited-fixture.txt",
+    ": > {{PROJ}}/a.ts"
+  ],
+  "config": {
+    "qualityGates": {
+      "endOfTurn": [
+        {
+          "name": "f",
+          "run": "echo boom; exit 1"
+        }
+      ]
+    },
+    "hooks": {
+      "endOfTurnChecks": "off"
+    }
+  },
+  "env": {
+    "TMPDIR": "{{PROJ}}/.tmp"
+  },
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}",
+    "last_assistant_message": "All gates green; the login form submits."
+  },
+  "expect": "pass"
+}

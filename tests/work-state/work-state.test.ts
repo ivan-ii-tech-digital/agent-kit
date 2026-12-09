@@ -90,7 +90,8 @@ test("save: header facts and sections", () => {
   assert.ok(ls.includes(`- Worktree: ${WTA}`));
   assert.ok(ls.includes("- PR: #7 OPEN"));
   assert.ok(ls.some((l) => /^- Commit: [0-9a-f]* a unpushed$/.test(l)));
-  assert.ok(ls.includes("## Failed — do not retry"));
+  assert.ok(ls.includes("## Tried, did not work"));
+  assert.ok(!ls.some((l) => /do not retry/i.test(l)));
 });
 test("save again: updates in place", () => {
   writeFileSync(f, lineOf(readFileSync(f, "utf8")).map((l) =>
@@ -205,7 +206,17 @@ test("check: fresh template is an empty file", () => {
   const ls = lineOf(r.out);
   assert.equal(r.code, 1);
   assert.ok(ls.includes("empty file"));
-  assert.ok(ls.includes("hint: Failed — do not retry"));
+  assert.ok(ls.includes("hint: Tried, did not work"));
+});
+// A file saved before the rename keeps its "## Failed — do not retry" heading: check reads it, save never rewrites it.
+test("check and save: an older file's heading is read and kept", () => {
+  const old = join(STATE, "old.md");
+  writeFileSync(old, "# Work state: old\n\n- Branch: feat/a\n- Saved: x\n\n## Next step\n\nWrite the test.\n\n" +
+    "## Failed — do not retry\n\n- jose v5 — ERR_REQUIRE_ESM.\n");
+  assert.deepEqual([ak(WTA, ["check", "old"]).code, ak(WTA, ["check", "old"]).out], [0, ""]);
+  ak(WTA, ["save", "old"]);
+  assert.ok(lineOf(readFileSync(old, "utf8")).includes("## Failed — do not retry"));
+  rmSync(old);
 });
 test("check: filled file prints nothing, exit 0", () => {
   const t = join(STATE, "tmpl.md");

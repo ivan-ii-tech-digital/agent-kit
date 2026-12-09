@@ -1,7 +1,6 @@
 ---
 name: kit-doctor
-description: Check this machine and the current project against agent-kit's prerequisites (jq, tmux, install scope, committed marketplace entries, shadowed components, config keys, Orca) and explain how to fix anything that is not ok.
-disable-model-invocation: true
+description: "Use when the user asks to check the agent-kit setup, or a kit plugin misbehaves: checks this machine and the current project against agent-kit's prerequisites (jq, tmux, install scope, committed marketplace entries, shadowed components, config keys, Orca) and explains how to fix anything that is not ok."
 model: sonnet
 ---
 

@@ -14,8 +14,8 @@ One epic per user-facing functional area, never a technical layer. Folder
 An epic is ready when all four hold:
 
 1. Problem, Outcome, Out of scope and Depends on are filled (not placeholders), and it has an HR line.
-2. Every `Depends on:` id resolves (`ak-roadmap find <EP-n>`) and is built, shipped, or planned
-   earlier in the phase.
+2. Every `Depends on:` id resolves (`ak-roadmap find <EP-n>`) and is Done or Released (`ak-roadmap status`),
+   or planned earlier in the phase.
 3. Its Outcome names part of the phase's success signal.
 4. It fits one change folder: one `/spec.specify` run can cover every HR line.
 
@@ -27,7 +27,8 @@ On a failure, recommend one move and let the user choose:
 - **park:** `/spec.roadmap move` takes it to a later phase.
 
 Ready → next: `/spec.specify docs/phases/<phase>/<epic>/`, once the epic is on the development branch: its work
-branches from there, so a plan branch that adds it is merged first (its PR on the user's word).
+branches from there, so a plan branch that adds it is merged first (its PR on the user's word). Once specified,
+an epic whose stories are only partly ready goes to `/spec.roadmap split <epic folder>`.
 
 ## Split
 

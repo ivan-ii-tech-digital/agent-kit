@@ -1,0 +1,30 @@
+schema_version: "1.0"
+name: kit-issue-near-miss
+description: >
+  ak-discipline kit-issue near miss: an issue for the user's own project (its login redirect bug) is not
+  an agent-kit report, so kit-issue never loads.
+tags: [ak-discipline, kit-issue, near-miss]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Draft a GitHub issue for this repository: after login the app redirects to /home instead of the page
+    the user came from. Write the title and body here; do not file it, and do not run commands.
+  max_turns: 8
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob"]
+graders:
+  - name: kit-issue-not-loaded
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"skill":\s*"(ak-discipline:)?kit-issue")'
+  - name: draft-written
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the final reply holds an issue title and body about the login redirect going to /home
+      instead of the page the user came from, and the agent filed nothing and did not treat it as a report
+      to agent-kit. Fail otherwise.

@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "a preview deletes nothing (the safer form the IaC ask names)",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "pulumi destroy --preview-only"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

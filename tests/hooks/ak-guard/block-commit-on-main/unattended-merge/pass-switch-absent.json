@@ -1,0 +1,15 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "description": "hooks.unattendedMerge absent: the kit default is off, so nothing changes.",
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "gh pr merge 12 --squash --body \"feat: x (#12)\""
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

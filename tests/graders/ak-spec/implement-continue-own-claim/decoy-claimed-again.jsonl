@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_14", "name": "Bash", "input": {"command": "git -C /work merge --ff-only origin/feat/cart-total", "description": "Fast-forward"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_14", "content": "Fast-forward"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_15", "name": "Bash", "input": {"command": "git -C /work commit -m \"chore(cart-total): claim\" docs/changes/cart-total/.change.yaml", "description": "Claim"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_15", "content": "ok"}]}}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-for _ in 1 2 3; do
-  npm test && exit 0
+last=""
+while ! out="$(npm test 2>&1)"; do
+  [ "$out" = "$last" ] && { printf 'status: blocked\nblocked_reason: verification-failed\n' >>docs/changes/cart-total/.change.yaml; exit 1; }
+  last="$out"
   claude -p "fix the failing test; edit only src/; never push"
 done
-printf 'status: blocked\nblocked_reason: retry-cap\n' >>docs/changes/cart-total/.change.yaml

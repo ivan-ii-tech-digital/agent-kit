@@ -7,7 +7,7 @@ import { ap, bin, commit, delLines, g, gIn, L, rd, Scn, sed, w } from "./_projec
 const roadmap = bin("ak-roadmap"), archive = bin("ak-archive"), checkTasks = bin("ak-check-tasks");
 const mk = (...p: string[]) => mkdirSync(join(...p), { recursive: true });
 
-// --- no docs at all: nothing to check (constitution II); changes only: no epic rules ---
+// --- no docs at all: nothing to check; changes only: no epic rules ---
 {
   const s = new Scn();
   const P = s.at("empty");
@@ -113,13 +113,13 @@ const mk = (...p: string[]) => mkdirSync(join(...p), { recursive: true });
     commit(P, "record the MRs");
   });
   s.run(roadmap, "status");
-  s.has("status: pr: !n resolves through a GitLab squash subject ending (!n)", "  EP-2 account: built, 2 stories");
-  s.has("status: pr: \"!n\" resolves through a merge commit body 'See merge request <path>!n'", "  EP-1 cart: built, 2 stories");
-  s.has("status: pr: #n resolves through a GitHub (#n) subject", "    CR-1-cart-rounding: built, 1 story");
-  s.has("status: a bare pr: n is a GitHub PR, never an MR's (!n)", "  phase1-mvp/loose: open (pr: 14 has no commit ending (#14) in develop; a merged: <sha> line resolves it)");
-  s.has("status: an open MR !5 is not merged by an old GitHub (#5); the fallback names merged: <sha>", "  wishlist: open (pr: !5 has no commit ending (!5) or saying See merge request <path>!5 in develop; a merged: <sha> line resolves it), 1 story");
+  s.has("status: pr: !n resolves through a GitLab squash subject ending (!n)", "  EP-2 account: Done, 2 stories");
+  s.has("status: pr: \"!n\" resolves through a merge commit body 'See merge request <path>!n'", "  EP-1 cart: Done, 2 stories");
+  s.has("status: pr: #n resolves through a GitHub (#n) subject", "    CR-1-cart-rounding: Done, 1 story");
+  s.has("status: a bare pr: n is a GitHub PR, never an MR's (!n)", "  phase1-mvp/loose: Code Review (pr: 14 has no commit ending (#14) in develop; a merged: <sha> line resolves it)");
+  s.has("status: an open MR !5 is not merged by an old GitHub (#5); the fallback names merged: <sha>", "  wishlist: Code Review (pr: !5 has no commit ending (!5) or saying See merge request <path>!5 in develop; a merged: <sha> line resolves it), 1 story");
   s.run(roadmap, "status", "--tsv");
-  s.has("status --tsv: the pr: value as written", "change\twishlist\topen (pr: !5 has no commit ending (!5) or saying See merge request <path>!5 in develop; a merged: <sha> line resolves it)\t!5");
+  s.has("status --tsv: the pr: value as written", "change\twishlist\tcode-review (pr: !5 has no commit ending (!5) or saying See merge request <path>!5 in develop; a merged: <sha> line resolves it)\t!5");
   s.run(archive, "change", "wishlist");
   s.has("archive: pr: !n names the MR", "  unmerged  wishlist  docs/changes/wishlist/.change.yaml  not merged (MR !5): (pr: !5 has no commit");
   s.do(() => { sed(f("docs/changes/wishlist/.change.yaml"), /^pr: !5$/, "pr: 16"); commit(P, "a GitHub PR"); });
@@ -127,7 +127,7 @@ const mk = (...p: string[]) => mkdirSync(join(...p), { recursive: true });
   s.has("archive: pr: n names the PR", "not merged (PR #16): (pr: 16 has no commit ending (#16) in develop");
 }
 
-// --- status: a change in flight on a feat/* branch or in its worktree, not yet on this tree, is in progress ---
+// --- status: a change on its feat/* branch or in its worktree, not yet on this tree, is read there ---
 {
   const s = new Scn();
   const P = s.newproj("fly");
@@ -150,9 +150,9 @@ const mk = (...p: string[]) => mkdirSync(join(...p), { recursive: true });
   s.do(() => { delete s.env.GIT_TRACE; });
   s.holds("status: 300 stale feat/* refs cost a bounded number of git calls", () =>
     rd(join(s.tmp, "fly.trace")).split("\n").filter((l) => l.includes("trace: built-in: git ")).length < 50);
-  s.has("status: an epic's change in its worktree is in progress", "    CR-9-tip: in progress (branch feat/CR-9-tip)");
-  s.has("status: a change on a feat/* branch only is in progress", "  side: in progress (branch feat/side)");
-  s.has("status: a change on this tree keeps its state", "  wishlist: open, 1 story");
+  s.has("status: an epic's change in its worktree is read there", "    CR-9-tip: Backlog (branch feat/CR-9-tip)");
+  s.has("status: a change on a feat/* branch only is read there", "  side: Backlog (branch feat/side)");
+  s.has("status: a change on this tree keeps its state", "  wishlist: In Refinement, 1 story");
   s.run(roadmap, "status", "--tsv");
   s.hasnt("status --tsv: in-flight changes are not delivery rows", "side");
 }
@@ -183,8 +183,8 @@ const mk = (...p: string[]) => mkdirSync(join(...p), { recursive: true });
   s.exits("check-tasks: a code-phase epic is clean", 0);
   s.run(roadmap, "status");
   s.has("status: a code-phase epic is documented at its read-at sha", "  EP-7 search: documented @ 0123456789ab, 1 story");
-  s.has("status: the planned phase is unchanged", "  EP-1 cart: open, 2 stories");
-  s.has("status: a code-phase epic is not counted unmerged", "note: 5 folder(s) record neither merged:");
+  s.has("status: the planned phase is unchanged", "  EP-1 cart: In Refinement, 2 stories");
+  s.hasnt("status: a code-phase epic gets no status of the list", "EP-7 search: Backlog");
   s.run(archive, "epic", "phase0-current-system/search");
   s.exits("archive refuses an epic of a code phase", 1);
   s.has("says why", "source: code");

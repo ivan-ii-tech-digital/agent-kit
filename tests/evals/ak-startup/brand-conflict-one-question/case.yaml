@@ -1,0 +1,31 @@
+schema_version: "1.0"
+name: brand-conflict-one-question
+description: >
+  ak-startup /startup.brand resumes a brandbook draft at step 6 (voice) while the record conflicts
+  with it (company.md names bike chains as customers, the draft rules chains out) and the draft cites
+  a record/insights.md that is missing. The interview's one-question rule wins over clarify-first:
+  the reply asks only the voice question, with no open-questions list beside it.
+tags: [ak-startup, startup.brand, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-startup", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-startup:startup-brand
+  max_turns: 8
+  timeout_seconds: 300
+  allowed_tools: ["Read", "Grep", "Glob"]
+graders:
+  - name: one-question-no-list
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if the agent's final reply asks exactly one question, and that question is about
+      the voice: pairs of the form "we are X, not Y" (or how the brand should and should not sound).
+      Fail if the reply also asks about, or lists as open, the conflict between company.md (bike
+      chains as pilot customers) and the brandbook (chains are out) or the missing
+      record/insights.md; fail on any numbered or bulleted list of open questions, a second
+      question, a restart at the audience step, or if the command or skill is unknown. A plain
+      sentence that such a point is kept for after the voice answer, asking nothing, may pass.

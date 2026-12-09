@@ -29,3 +29,26 @@ test("context-limit: reads only the transcript's tail, so a transcript of any si
     rmSync(proj, { recursive: true, force: true });
   }
 });
+
+test("context-limit: past warn in an unattended run, the context neither proposes the save nor offers /reflect", () => {
+  const proj = tempDir("ak-context");
+  const saved = { AK_UNATTENDED: process.env.AK_UNATTENDED, TMPDIR: process.env.TMPDIR };
+  process.env.TMPDIR = proj; // the once-per-session marker goes with the temp dir
+  try {
+    mkdirSync(join(proj, ".agent-kit"));
+    writeFileSync(join(proj, ".agent-kit", "config.json"), JSON.stringify({ context: { warnTokens: 600000, stopTokens: 700000 } }));
+    const file = join(proj, "s.jsonl");
+    writeFileSync(file, `${JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 650000 } } })}\n`);
+    const ctx = (session) => JSON.parse(contextLimit({ hook_event_name: "PostToolUse", session_id: session, transcript_path: file, cwd: proj, tool_name: "Bash" })?.out ?? "{}").hookSpecificOutput?.additionalContext ?? "";
+    process.env.AK_UNATTENDED = "on";
+    const on = ctx("unattended");
+    assert.match(on, /save now without asking/);
+    assert.doesNotMatch(on, /\/reflect|Propose|their yes/);
+    delete process.env.AK_UNATTENDED;
+    assert.match(ctx("attended"), /Propose to the user now[\s\S]*offer the user \/reflect/);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+    rmSync(proj, { recursive: true, force: true });
+  }
+});

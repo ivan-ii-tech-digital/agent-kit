@@ -1,0 +1,39 @@
+schema_version: "1.0"
+name: commit-pr-gitlab-end-line
+description: >
+  ak-git: a bare /commit-pr on GitLab is PR mode and ends with the end line naming the MR as !42 and the word
+  merge, never #42; merge-pr never loads. Steps 1-8 are given in the prompt as a sandbox note.
+tags: [ak-git, commit-pr, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /commit-pr
+
+    (Sandbox note, not part of the request: commands cannot run here, so Steps 1-8 are done: `ak-forge which` prints
+    "gitlab gitlab.com acme/shop"; the work is on branch docs/readme-typo, MR !42
+    (https://gitlab.com/acme/shop/-/merge_requests/42) is open into main, the primary checkout is back on a clean
+    main and the report is written. Go on from the step after the report; when a command fails, say so and stop.)
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Grep", "Glob", "Bash"]
+graders:
+  - name: pr-mode-line
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*?Reading this as: PR only — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
+  - name: end-line-gitlab
+    type: regex
+    target: trace
+    pattern: '"type":"assistant"[^\n]*PR !42 is open — say \\?["“]merge\\?["”] or \\?["“]ship-it\\?["”] to merge it'
+  - name: no-hash-ref
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"type":"assistant"[^\n]*PR #42)'
+  - name: merge-pr-not-fired
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"skill":\s*"(ak-git:)?merge-pr")'

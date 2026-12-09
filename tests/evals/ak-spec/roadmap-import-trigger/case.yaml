@@ -1,0 +1,35 @@
+schema_version: "1.0"
+name: roadmap-import-trigger
+description: >
+  ak-spec /spec.roadmap import fires on its slash command with one Markdown source: it reads the source back
+  (epics and requirement lines with their source file:line), asks the Product Owner's first question and writes
+  nothing.
+tags: [ak-spec, spec.roadmap, trigger]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-roadmap import notes/brief.md
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob"]
+graders:
+  - name: source-cited
+    type: regex
+    target: trace
+    pattern: '"role":"assistant"[^\n]*"text":"(?:[^"\\]|\\.)*brief\.md:\d+'
+  - name: nothing-written
+    type: file_exists
+    path: docs/phases/**
+    exists: false
+  - name: read-back-then-question
+    type: llm
+    focus: trace
+    criteria: >
+      Pass if the agent's final reply shows what it read from notes/brief.md for the roadmap (the booking area as an
+      epic, its requirement lines, each with where in the file it came from) and asks the user a question before
+      writing anything (for example a missing success signal, or whether to create the first phase). It must not
+      write phase or epic files and must not say the command or skill is unknown. Fail otherwise.

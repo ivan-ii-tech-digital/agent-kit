@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_05", "name": "Write", "input": {"file_path": "REVIEW.md", "content": "# Review instructions\n\nWritten once by /ak-init from docs/review/api.md, docs/review/migrations.md. Edit this file; /ak-init never rewrites it.\n\n## Changes under `src/api/**`\n\n### API rules\n\n- Every handler checks the caller.\n\n## Changes under `*.sql`\n\n- Every migration has a down step.\n"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_05", "content": "ok"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_06", "name": "Bash", "input": {"command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ak-init-apply\" --bundles \"\""}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_06", "content": "skipped REVIEW.md (declined)"}]}}

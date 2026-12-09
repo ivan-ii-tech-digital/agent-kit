@@ -1,4 +1,4 @@
-// Gate (SPEC §9.3): no commit since the merge-base with BASE (default origin/develop, else origin/main) carries a
+// Gate: no commit since the merge-base with BASE (default origin/develop, else origin/main) carries a
 // Co-authored-by: trailer (human or AI) or a "Generated with" line. The squash message GitHub writes at merge time
 // is read after the merge: CI runs this on a push to develop over the pushed range (github.event.before..HEAD); a
 // before sha of zeros or not in the clone is skipped with a notice.

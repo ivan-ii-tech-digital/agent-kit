@@ -1,0 +1,16 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "env": {
+    "HOOK_SENSITIVE_FILES": "strict"
+  },
+  "payload": {
+    "tool_name": "NotebookEdit",
+    "tool_input": {
+      "notebook_path": "{{PROJ}}/.env",
+      "new_source": "x"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/.env. Environment files (.env*) hold secrets and should not be modified by an agent. If this change is intentional, edit the file manually. (ak-guard: block-sensitive-files; guardrails.allowSensitiveFiles: true to allow)"
+}

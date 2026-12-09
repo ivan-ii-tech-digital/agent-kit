@@ -12,19 +12,18 @@ import { git, gitEnv, gitPath, kitRoot, tempDir } from "../../scripts/lib/harnes
 
 export const KIT = kitRoot();
 export const DOCTOR = join(KIT, "plugins", "ak-discipline", "bin", "ak-doctor");
-export const PATH0 = gitPath(); // the PATH, on macOS with git ahead of the xcrun shim
+/** The PATH (on macOS with git ahead of the xcrun shim) without the plugin bin folders the host has installed: a
+ * host ak-branch-guard or other kit bin would add doctor lines CI never sees. A suite adds the bins it means to test. */
+export const PATH0 = gitPath().split(delimiter).filter((p) => !p.includes("/plugins/")).join(delimiter);
 export const AKG = join(KIT, "plugins", "ak-git", "bin");
 
-/** The first executable `name` on the PATH (`type -P`); on Windows also `name.exe` and each PATHEXT suffix. */
-const EXTS = ["", ...(process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE").toLowerCase().split(";") : []), ".exe"];
+/** The first executable `name` on the PATH (`type -P`). */
 export function which(name: string, path = PATH0): string | undefined {
   for (const d of path.split(delimiter).filter(Boolean)) {
-    for (const x of new Set(EXTS)) {
-      const p = join(d, name + x);
-      try {
-        if (statSync(p).isFile()) { accessSync(p, constants.X_OK); return p; }
-      } catch { /* not here */ }
-    }
+    const p = join(d, name);
+    try {
+      if (statSync(p).isFile()) { accessSync(p, constants.X_OK); return p; }
+    } catch { /* not here */ }
   }
   return undefined;
 }
@@ -87,9 +86,9 @@ export class Doc {
     return rd(file).replace(/\n+$/, "");
   }
 
-  /** The env of the old suite's `env -u CLAUDE_PLUGIN_ROOT HOME=… CLAUDE_CONFIG_DIR=…`, plus extra (undefined unsets). */
+  /** The env of the old suite's `env -u CLAUDE_PLUGIN_ROOT HOME=… CLAUDE_CONFIG_DIR=…` on PATH0, plus extra (undefined unsets). */
   env(extra: Env = {}): Env {
-    return { ...gitEnv(), CLAUDE_PLUGIN_ROOT: undefined, HOME: this.home, CLAUDE_CONFIG_DIR: this.cfg, ...extra };
+    return { ...gitEnv(), PATH: PATH0, CLAUDE_PLUGIN_ROOT: undefined, HOME: this.home, CLAUDE_CONFIG_DIR: this.cfg, ...extra };
   }
 
   /** `bash ak-doctor args` in the project (or cwd). */
@@ -129,14 +128,20 @@ else if (a[0] === "api") {
   return dir;
 }
 
-/** A directory marketplace `agent-kit` (offline) with ak-core 0.10.0; returns its folder. */
+/** A GitHub marketplace `agent-kit` cloned at a folder with no .git (offline) with ak-core 0.10.0; returns its folder.
+ * Not a directory marketplace: its plugins load in place, so no installed version is ever behind (directory()). */
 export function marketplace(d: Doc): string {
   const mk = d.at("mkt-dir");
   md(mk, ".claude-plugin"); md(mk, "plugins", "ak-core", ".claude-plugin");
   json(join(mk, ".claude-plugin", "marketplace.json"), { plugins: [{ name: "ak-core", source: "./plugins/ak-core" }] });
   json(join(mk, "plugins", "ak-core", ".claude-plugin", "plugin.json"), { name: "ak-core", version: "0.10.0" });
-  json(join(d.cfg, "plugins", "known_marketplaces.json"), { "agent-kit": { source: { source: "directory", path: mk }, installLocation: mk } });
+  json(join(d.cfg, "plugins", "known_marketplaces.json"), { "agent-kit": { source: { source: "github", repo: "x/agent-kit" }, installLocation: mk } });
   return mk;
+}
+
+/** The kit checkout itself as a directory marketplace `agent-kit` (machine A). */
+export function directory(d: Doc): void {
+  json(join(d.cfg, "plugins", "known_marketplaces.json"), { "agent-kit": { source: { source: "directory", path: KIT }, installLocation: KIT } });
 }
 
 /** One user-scope ak-core row. */

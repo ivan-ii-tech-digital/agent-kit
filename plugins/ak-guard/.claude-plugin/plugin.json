@@ -1,6 +1,6 @@
 {
   "name": "ak-guard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "engines": {
     "claude-code": ">=2.1.139"
   },
@@ -10,8 +10,8 @@
   },
   "defaultEnabled": true,
   "license": "MIT",
-  "homepage": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
-  "repository": "https://github.com/II-Tech-Ivan-Ivanov/agent-kit",
+  "homepage": "https://github.com/ivan-ii-tech-digital/agent-kit",
+  "repository": "https://github.com/ivan-ii-tech-digital/agent-kit",
   "keywords": [
     "hooks",
     "protected-branches",
@@ -21,44 +21,44 @@
   "userConfig": {
     "hook_careful": {
       "type": "boolean",
-      "title": "Careful destructive commands",
-      "description": "Ask before recursive deletes, history-rewriting git commands and destructive SQL. Off = HOOK_CAREFUL=off in every project; a HOOK_CAREFUL value in a settings env block wins.",
+      "title": "deprecated: use hooks.destructiveCommands and hooks.attribution",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.destructiveCommands and hooks.attribution in .agent-kit/config.json (team) or config.local.json (you) instead; off here equals \"hooks\": { \"destructiveCommands\": \"off\", \"attribution\": \"off\" }.",
       "default": true
     },
     "hook_careful_strict": {
       "type": "boolean",
-      "title": "Careful: strict mode",
-      "description": "Also ask before skipping git hooks (--no-verify, commit -n, core.hooksPath) and before data-wiping or publish commands (docker compose down -v, docker volume rm/prune, kubectl delete, npm/pnpm/yarn publish); deny Co-authored-by/Generated-with lines in commit, merge and PR text and gh pr merge --squash/--merge without a body. On = HOOK_CAREFUL_STRICT=on in every project; a HOOK_CAREFUL_STRICT value in a settings env block wins.",
+      "title": "deprecated: use hooks.destructiveCommands and hooks.attribution",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.destructiveCommands and hooks.attribution in .agent-kit/config.json (team) or config.local.json (you) instead; on here equals \"hooks\": { \"destructiveCommands\": \"strict\", \"attribution\": \"on\" }.",
       "default": false
     },
     "hook_dev_servers": {
       "type": "boolean",
-      "title": "Dev-server deny",
-      "description": "Deny starting the dev servers listed in guardrails.devServers.commands. Off = HOOK_DEV_SERVERS=off in every project; a HOOK_DEV_SERVERS value in a settings env block wins.",
+      "title": "deprecated: use hooks.devServers",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.devServers in .agent-kit/config.json (team) or config.local.json (you) instead; off here equals \"hooks\": { \"devServers\": \"off\" }.",
       "default": true
     },
     "hook_config_protection": {
       "type": "boolean",
-      "title": "Config protection",
-      "description": "Ask before edits to the guardrails.protectedConfigs files. Off = HOOK_CONFIG_PROTECTION=off in every project; a HOOK_CONFIG_PROTECTION value in a settings env block wins.",
+      "title": "deprecated: use hooks.protectedConfigs",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.protectedConfigs in .agent-kit/config.json (team) or config.local.json (you) instead; off here equals \"hooks\": { \"protectedConfigs\": \"off\" }.",
       "default": true
     },
     "hook_config_protection_strict": {
       "type": "boolean",
-      "title": "Config protection: guard files (strict)",
-      "description": "Also ask before edits that loosen HOOK_* switches, enabledPlugins or the kit config, and before Bash writes to those files. On = HOOK_CONFIG_PROTECTION_STRICT=on in every project; a HOOK_CONFIG_PROTECTION_STRICT value in a settings env block wins.",
+      "title": "deprecated: use hooks.protectedConfigs",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.protectedConfigs in .agent-kit/config.json (team) or config.local.json (you) instead; on here equals \"hooks\": { \"protectedConfigs\": \"strict\" }.",
       "default": false
     },
     "hook_sensitive_files_strict": {
       "type": "boolean",
-      "title": "Sensitive files: reads (strict)",
-      "description": "Also deny reading secret files and directories, and Bash writes to .env* and the plugin cache. On = HOOK_SENSITIVE_FILES_STRICT=on in every project; a HOOK_SENSITIVE_FILES_STRICT value in a settings env block wins.",
+      "title": "deprecated: use hooks.sensitiveFiles",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.sensitiveFiles in .agent-kit/config.json (team) or config.local.json (you) instead; on here equals \"hooks\": { \"sensitiveFiles\": \"strict\" }.",
       "default": false
     },
     "hook_secret_notice": {
       "type": "boolean",
-      "title": "Secret notice on Bash output",
-      "description": "Tell the model not to repeat or store a secret-shaped value a Bash command printed, and to have it rotated. Off = HOOK_SECRET_NOTICE=off in every project; a HOOK_SECRET_NOTICE value in a settings env block wins.",
+      "title": "deprecated: use hooks.secretNotice",
+      "description": "Deprecated: still read until the next release, then removed. Set hooks.secretNotice in .agent-kit/config.json (team) or config.local.json (you) instead; off here equals \"hooks\": { \"secretNotice\": \"off\" }.",
       "default": true
     }
   }

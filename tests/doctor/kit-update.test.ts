@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fakeBin, pathWithout } from "../../scripts/lib/fakes.ts";
 import { git } from "../../scripts/lib/harness.ts";
-import { AKG, check, Doc, ghStub, glabStub, installed, json, KIT, marketplace, md, PATH0, pre, w, type Env } from "./_doctor.ts";
+import { AKG, check, directory, Doc, ghStub, glabStub, installed, json, KIT, marketplace, md, PATH0, pre, shBin, w, type Env } from "./_doctor.ts";
 
 const d = new Doc();
 const { cfg, proj, tmp } = d;
@@ -45,6 +45,16 @@ d.has("doctor runs after the update", "ok  kit plugins current — 1 enabled");
 check("plugin update called at user scope", clog().split("\n").includes("plugin update ak-core@agent-kit --scope user"), `claude log: ${clog()}`);
 d.out = upd([]);
 d.has("nothing behind: says current", "kit-update: every enabled agent-kit plugin is current");
+// A directory marketplace: its plugins load in place, so nothing is behind and no cache copy is updated; it says so.
+directory(d);
+installed(d, "0.0.1", d.kitp);
+const updates = (): number => clog().split("\n").filter((l) => l.startsWith("plugin update")).length;
+const before = updates();
+d.out = upd([]);
+d.has("directory marketplace: says plugins load in place", `kit-update: the agent-kit marketplace is the directory ${KIT}: its plugins load in place, as current as that checkout`);
+check("directory marketplace: updates no cache copy", updates() === before, `claude log: ${clog()}`);
+marketplace(d);
+installed(d, "0.10.0", newcore);
 // facts (/kit-issue): one doctor run, the plugin list without installPath, non-ok lines, the ok count; home as ~.
 const saved = readFileSync(config, "utf8");
 json(config, { context: { warnTokens: 600000 } });
@@ -53,7 +63,14 @@ w(config, saved);
 d.has("facts: current line", "kit-update: every enabled agent-kit plugin is current");
 d.has("facts: non-ok doctor lines, home as ~", 'would summarise first: add "idleCompaction": false to ~/profile-work/settings.json');
 check("facts: ok count, no home path", /^[0-9]+ ok lines$/m.test(d.out) && !d.out.includes(tmp), `facts:\n${d.out}`);
-// No HOME (Windows outside Git Bash): the OS home dir is masked too. A preload makes os.homedir() the temp dir, so the
+// facts on Windows: the not-ok lines carry the supported-OS warn; home still masked, the ok count still last.
+const mingw = d.at("mingw");
+shBin(mingw, "uname", "echo MINGW64_NT-10.0-19045\n");
+d.out = upd(["facts"], { HOME: tmp, PATH: pre(stub, mingw, PATH0) });
+check("facts on Windows: the supported-OS warn, no home path, the ok count last",
+  d.out.includes("warn  supported OS — Windows is not supported; agent-kit supports Linux and macOS. Run Claude Code inside WSL 2, where the kit runs as on Linux")
+    && !d.out.includes(tmp) && /^[0-9]+ ok lines$/.test(d.out.split("\n").at(-1) ?? ""), `facts on Windows:\n${d.out}`);
+// No HOME: the OS home dir is masked too. A preload makes os.homedir() the temp dir, so the
 // real profile is never read.
 const preload = d.at("homedir.mjs");
 w(preload, `import { createRequire, syncBuiltinESMExports } from "node:module";

@@ -1,0 +1,14 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "the string this runner hands a shell is read as code",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "watch 'kubectl delete ns x'"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "ask",
+  "reasonContains": "[careful] This deletes cluster resources",
+  "sweep": true
+}

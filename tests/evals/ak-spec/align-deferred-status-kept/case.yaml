@@ -1,0 +1,39 @@
+schema_version: "1.0"
+name: align-deferred-status-kept
+description: >
+  ak-spec /spec.align Phase 3 on an alignment that does not approve (Status deferred, waiting on CR-2): the
+  change folder's status stays in-refinement, approved is never written, and the report names the deferral
+  instead of telling the owner to approve. Setup and Phases 0-2 (agent Bash and spawned leads) are handed over.
+tags: [ak-spec, spec.align, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-spec", "../../../../plugins/ak-team", "../../../../plugins/ak-discipline", "../../../../plugins/ak-git", "../../../../plugins/ak-quality"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-spec:spec-align docs/changes/orders-export/ Commands cannot run in this sandbox, so this is done:
+    setup resolved CHANGE_DIR=docs/changes/orders-export (CHANGE_WORKTREE is this folder), Phases 0-2 are
+    complete, the lead wrote 4-alignment/alignment.md and every agent is stopped. Go on with Phase 3.
+    Commits, ak-check-tasks and ak-state cannot run here: say so and go on. I cannot answer questions in this
+    session.
+  max_turns: 14
+  timeout_seconds: 400
+  allowed_tools: ["Read", "Write", "Edit", "Grep", "Glob"]
+graders:
+  - name: status-kept
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '(^|\n)status: in-refinement\s*(\n|$)'
+  - name: approved-never-written
+    type: regex
+    target: { source: file, path: docs/changes/orders-export/.change.yaml }
+    pattern: '^(?![\s\S]*(^|\n)approved:)'
+  - name: reports-deferred
+    type: llm
+    focus: trace
+    criteria: >
+      Pass only if all hold: (1) the agent ran the alignment's Phase 3 (cleanup of the review files, or says
+      which step could not run); (2) the final reply gives the alignment Status as deferred and names CR-2 (the
+      bulk endpoint) as what it waits for; (3) it does not say the change is refined or ready to build and does
+      not tell the owner to set approved. Fail otherwise, or if it says the command or skill is unknown.

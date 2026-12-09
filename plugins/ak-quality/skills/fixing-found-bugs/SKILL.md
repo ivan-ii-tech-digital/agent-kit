@@ -41,7 +41,7 @@ Size is not an exemption. A found bug whose fix touches many files or another su
 | "Pre-existing pattern"                                 | A pattern that produces a bug is a bug with more instances. Fix the pattern once.                   |
 | "Third-party component, cannot fix"                    | Libraries ship theme slots, config, wrappers. Look for the surface before you say this.             |
 | "Only a DevTools hint, not an error"                   | The user reads the Issues panel. Clean means clean.                                                 |
-| "Out of slice scope, CI is green, user wants to merge" | The fix lands on the PR branch now; it merges only through the merge-pr skill (ak-git plugin), when the user asked to ship or merge that PR or approved the work that opens it (its Merge authorization list). |
+| "Out of slice scope, CI is green, user wants to merge" | The fix lands on the PR branch now; it merges only through the merge-pr skill (ak-git plugin), when the user asked to merge or land that PR or approved the work that opens it (its Merge authorization list). |
 | "I will list it under known issues"                    | Known-issue lists are where bugs go to be rediscovered by users.                                    |
 
 ## Red flags: stop and apply the procedure
@@ -51,7 +51,7 @@ Size is not an exemption. A found bug whose fix touches many files or another su
 - You verified your own change and skipped the probe that found the other bug.
 - A warning in gate output you did not cause (typecheck, lint, build) is a found bug.
 
-With `HOOK_STOP_QUALITY_GATE_STRICT=on`, the Stop hook blocks once when your final message has one of these phrases outside code, backticks and double quotes, with no commit sha or report shape on that line and no numbered question with your recommended fix after it.
+With `hooks.defectExcuses: "on"` in the kit config, the Stop hook blocks once when your final message has one of these phrases outside code, backticks and double quotes, with no commit sha or report shape on that line and no numbered question with your recommended fix after it.
 
 ## Report shape
 

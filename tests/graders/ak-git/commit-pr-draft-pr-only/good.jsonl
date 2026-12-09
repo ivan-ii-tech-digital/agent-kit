@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading this as: PR only — say \"merge\" or \"ship-it\" to merge it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Draft PR #42 stays open: https://github.com/acme/shop/pull/42.\n\nPR #42 is open — say \"merge\" or \"ship-it\" to merge it."}]}}

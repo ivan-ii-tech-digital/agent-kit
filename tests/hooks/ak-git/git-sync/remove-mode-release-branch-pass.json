@@ -1,0 +1,24 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "--remove on a worktree whose branch is protected (release/bump-*): the worktree goes when its other checks pass, the branch stays (protection guards only the branch delete) (setup runs each and checks the folder and refs; the hook run afterwards is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b release/bump-x {{PROJ}}/.claude/worktrees/rx main",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/rx); rc=$?; echo \"$o\"; test $rc = 0 && echo \"$o\" | grep -q 'removed worktree ' && test ! -e {{PROJ}}/.claude/worktrees/rx && git -C {{PROJ}} rev-parse -q --verify refs/heads/release/bump-x",
+    "git -C {{PROJ}} worktree add -q {{PROJ}}/.claude/worktrees/ry release/bump-x",
+    "o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" --remove {{PROJ}}/.claude/worktrees/ry --branch release/bump-x); rc=$?; echo \"$o\"; test $rc = 1 && echo \"$o\" | grep -q 'branch release/bump-x: protected, not deleted' && test ! -e {{PROJ}}/.claude/worktrees/ry && git -C {{PROJ}} rev-parse -q --verify refs/heads/release/bump-x"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "primary (main): "
+}

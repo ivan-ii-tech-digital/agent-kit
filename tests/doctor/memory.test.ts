@@ -202,7 +202,7 @@ test("remove: deletes file and every index line linking it", () => {
   assert.equal(r.code, 0, r.err);
   assert.ok(!existsSync(join(dir, "a.md")) && !existsSync(join(dir, "c.md")) && existsSync(join(dir, "b.md")));
   assert.equal(readFileSync(join(dir, "MEMORY.md"), "utf8"), "- [B](b.md) — y\n");
-  assert.match(r.out, /^backup: .+\nremoved a\.md\nremoved c\.md\n$/);
+  assert.match(r.out, /^removed a\.md\nremoved c\.md\n$/);
 });
 
 test("remove: other MEMORY.md lines byte-identical (CRLF, no final newline)", () => {
@@ -211,15 +211,16 @@ test("remove: other MEMORY.md lines byte-identical (CRLF, no final newline)", ()
   assert.equal(readFileSync(join(dir, "MEMORY.md"), "utf8"), "# H\r\n- [B](b.md) — y");
 });
 
-test("remove: backup holds the files and the old MEMORY.md", () => {
-  const { dir, backups, cmd } = editSetup({ "a.md": FM("a\n"), "MEMORY.md": "- [A](a.md)\n" });
+test("remove and rewrite make no backup", () => {
+  const { dir, backups, cmd } = editSetup({ "a.md": FM("a\n"), "b.md": FM("b\n"), "MEMORY.md": "- [A](a.md)\n- [B](b.md)\n" });
+  writeFileSync(join(dir, "../body.txt"), "NEW\n");
+  writeFileSync(join(dir, "../line.txt"), "- [B](b.md) — new\n");
+  const w = cmd("rewrite", "b.md", join(dir, "../body.txt"), join(dir, "../line.txt"));
   const r = cmd("remove", "a.md");
-  const b = /backup: (.+)\n/.exec(r.out)![1];
-  assert.match(b, /\.backups[\\/]\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/);
-  assert.equal(join(b, ".."), backups);
-  assert.equal(readFileSync(join(b, "a.md"), "utf8"), FM("a\n"));
-  assert.equal(readFileSync(join(b, "MEMORY.md"), "utf8"), "- [A](a.md)\n");
-  assert.ok(existsSync(dir));
+  assert.deepEqual([w.code, r.code], [0, 0], w.err + r.err);
+  assert.doesNotMatch(w.out + r.out, /backup/);
+  assert.ok(!existsSync(backups));
+  assert.deepEqual(readdirSync(dir).sort(), ["MEMORY.md", "b.md"]);
 });
 
 test("remove: refusals change nothing", () => {
@@ -252,17 +253,15 @@ test("remove: index line left naming the file is reported", () => {
   assert.match(r.out, /index still mentions a\.md: - see sub\/a\.md here\n/);
 });
 
-test("rewrite: replaces content and its index line, backup first", () => {
-  const { dir, backups, cmd } = editSetup({ "a.md": FM("old\n"), "b.md": FM("b\n"), "MEMORY.md": "- [A](a.md) — old\n- [B](b.md)\n- [A2](./a.md)\n" });
+test("rewrite: replaces content and its index line", () => {
+  const { dir, cmd } = editSetup({ "a.md": FM("old\n"), "b.md": FM("b\n"), "MEMORY.md": "- [A](a.md) — old\n- [B](b.md)\n- [A2](./a.md)\n" });
   writeFileSync(join(dir, "../body.txt"), "NEW\n");
   writeFileSync(join(dir, "../line.txt"), "- [A](a.md) — new\n");
   const r = cmd("rewrite", "a.md", join(dir, "../body.txt"), join(dir, "../line.txt"));
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^backup: .+\nrewrote a\.md\n$/);
+  assert.equal(r.out, "rewrote a.md\n");
   assert.equal(readFileSync(join(dir, "a.md"), "utf8"), "NEW\n");
   assert.equal(readFileSync(join(dir, "MEMORY.md"), "utf8"), "- [A](a.md) — new\n- [B](b.md)\n");
-  const b = readdirSync(backups)[0];
-  assert.equal(readFileSync(join(backups, b, "a.md"), "utf8"), FM("old\n"));
 });
 
 test("rewrite: index-line-file with ≠ 1 line → exit 2, nothing changed", () => {
@@ -306,14 +305,14 @@ test("remove: a line linking a removed and a kept file is refused", () => {
   assert.ok(!existsSync(backups));
 });
 
-test("remove: an I/O failure after the backup still prints the backup path", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+test("remove: an I/O failure exits 1 and names it", { skip: process.getuid?.() === 0 }, () => {
   const { dir, cmd } = editSetup({ "a.md": FM("a\n"), "MEMORY.md": "- [A](a.md)\n" });
-  mkdirSync(join(dir, ".backups")); // the folder itself cannot be written; its backup folder can
-  chmodSync(dir, 0o555);
+  chmodSync(dir, 0o555); // the folder cannot be written
   try {
     const r = cmd("remove", "a.md");
     assert.equal(r.code, 1);
-    assert.match(r.out, /^backup: .+\.backups[\\/].+\n$/);
+    assert.match(r.err, /^ak-memory: I\/O failure: /);
+    assert.ok(existsSync(join(dir, "a.md")));
   } finally {
     chmodSync(dir, 0o755);
   }
@@ -338,13 +337,6 @@ test("rewrite: a file without an index line gets one appended in the file's line
   assert.equal(readFileSync(join(dir, "MEMORY.md"), "utf8"), "# H\r\n- [B](b.md)\r\n- [A](a.md) — n\r\n");
 });
 
-test("backups: two removes in the same second get distinct folders", () => {
-  const { backups, cmd } = editSetup({ "a.md": FM("a\n"), "b.md": FM("b\n"), "MEMORY.md": "" });
-  cmd("remove", "a.md");
-  cmd("remove", "b.md");
-  assert.equal(readdirSync(backups).length, 2);
-});
-
 const SHARED = "- [A](a.md), see [B](b.md)\n";
 for (const [what, idx, line] of [
   ["a MEMORY.md line linking the file also links another", SHARED, "- [A](a.md) — new\n"],
@@ -363,7 +355,7 @@ for (const [what, idx, line] of [
   });
 }
 
-test("a dangling symlink is not a memory: list skips it, remove and rewrite refuse it", { skip: process.platform === "win32" }, () => {
+test("a dangling symlink is not a memory: list skips it, remove and rewrite refuse it", () => {
   const { dir, backups, list, cmd } = editSetup({ "a.md": FM("a\n"), "MEMORY.md": "- [A](a.md)\n" });
   symlinkSync(join(dir, "nowhere.md"), join(dir, "l.md"));
   const r = list();
@@ -387,12 +379,14 @@ test("remove: a kept line naming another file that merely ends in the name is no
   assert.doesNotMatch(r.out, /index still mentions/);
 });
 
-test("list: a backup folder inside the memory folder is not a memory", () => {
-  const { cmd } = editSetup({ "a.md": FM("a\n"), "MEMORY.md": "- [A](a.md)\n" });
+test("list: a backup folder an older ak-memory left is not a memory", () => {
+  const { dir, cmd } = editSetup({ "a.md": FM("a\n"), "MEMORY.md": "- [A](a.md)\n" });
+  mkdirSync(join(dir, ".backups/2026-12-01T10-00-00Z"), { recursive: true });
+  writeFileSync(join(dir, ".backups/2026-12-01T10-00-00Z/z.md"), FM("z\n"));
   assert.equal(cmd("remove", "a.md").code, 0);
   const r = cmd("list");
   assert.equal(r.code, 0, r.err);
-  assert.doesNotMatch(r.out, /backups|a\.md/);
+  assert.doesNotMatch(r.out, /backups|a\.md|z\.md/);
   assert.match(r.out, /0 memories · not in MEMORY\.md: none/);
 });
 
@@ -406,7 +400,7 @@ test("remove: an index line added while writing is kept (one retry)", () => {
   assert.equal(readFileSync(join(racing.dir, "MEMORY.md"), "utf8"), "- [B](b.md)\n- [raced](raced.md)\n");
 });
 
-test("rewrite and remove: MEMORY.md changing twice → exit 2, nothing changed, backup made", () => {
+test("rewrite and remove: MEMORY.md changing twice → exit 2, nothing changed", () => {
   const files = { "a.md": FM("old\n"), "b.md": FM("b\n"), "MEMORY.md": "- [A](a.md)\n- [B](b.md)\n" };
   const { dir, backups, snap } = editSetup(files);
   const env = { ...gitEnv(), CLAUDE_CONFIG_DIR: join(dir, "../../.."), HOME: join(dir, "../../../../home"), AK_MEMORY_TEST_RACE: "2" };
@@ -421,5 +415,5 @@ test("rewrite and remove: MEMORY.md changing twice → exit 2, nothing changed, 
   assert.equal(readFileSync(join(dir, "MEMORY.md"), "utf8"), before["MEMORY.md"] + "- [raced](raced.md)\n- [raced](raced.md)\n");
   const m = run(BIN, ["remove", "b.md"], { cwd, env: { ...env, AK_MEMORY_TEST_RACE: "2" } });
   assert.equal(m.code, 2);
-  assert.ok(existsSync(join(dir, "b.md")) && existsSync(backups));
+  assert.ok(existsSync(join(dir, "b.md")) && !existsSync(backups));
 });

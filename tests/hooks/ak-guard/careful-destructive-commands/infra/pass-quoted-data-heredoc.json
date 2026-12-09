@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/careful-destructive-commands.ts",
+  "description": "quoted text is no command",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cat <<'EOF' > notes.md\nkubectl delete ns x\nEOF"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

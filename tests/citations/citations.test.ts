@@ -3,12 +3,13 @@
 // exit 1; findings outside `## Findings`, `## ` lines inside a code fence (nested fences too) and a file without
 // findings are not checked; an unclosed fence and `### Finding` without `## Findings` fail; paths with [ ] ( ) count and
 // a link, parenthesis or bold around a cite is dropped; double-backtick Evidence is read whole; `--list` prints one row
-// per finding with its anchor; `--dups` pairs containing snippets on one path. Also /tech.audit's follow-through bins:
+// per finding with its anchor; `--dups` pairs containing snippets on one path; `--relocate` re-points moved and renamed
+// citations, names gone and ambiguous ones and the cited paths changed since `Investigated at`. Also /tech.audit's follow-through bins:
 // ak-evidence-status (present across lines and files / gone with the removing commit) and ak-audit-dir (folder,
 // previous fix queue, a non-Latin topic's own slug).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fixedDate } from "../../scripts/lib/fakes.ts";
@@ -230,6 +231,78 @@ test("a file without findings passes", () => { cc(research); assert.equal(rc, 0,
 
 test("no file is a usage error (exit 2)", () => { cc(); assert.equal(rc, 2, out); });
 
+// --relocate on a git repository: findings written at commit 1, the code changed at commit 2 (lines shifted, a file
+// renamed, a line removed, a cited file deleted whose snippet now lives in two files, a cited file edited elsewhere).
+const rl = join(tmp, "reloc");
+mkdirSync(rl, { recursive: true });
+git(rl, "init", "-q");
+w(join(rl, "src/a.js"), "const shifted = 1;\nconst removed = 2;\n");
+w(join(rl, "src/old.js"), "export const renamed = true;\n");
+w(join(rl, "src/gone.js"), "return null;\n");
+w(join(rl, "src/b.js"), "const stays = 3;\nlet x;\n");
+git(rl, "add", "-A");
+git(rl, "commit", "-qm", "one");
+const at = git(rl, "rev-parse", "HEAD");
+w(join(rl, "src/a.js"), "// header\n// more\nconst shifted = 1;\n");
+git(rl, "mv", "src/old.js", "src/new.js");
+git(rl, "rm", "-q", "src/gone.js");
+w(join(rl, "src/c.js"), "return null;\n");
+w(join(rl, "src/d.js"), "return null;\n");
+w(join(rl, "src/b.js"), "const stays = 3;\nlet y;\n");
+w(join(rl, "docs/earlier.md"), "## Findings\n\n### Finding 1: Quoted\n- **Evidence**: `export const renamed = true;`\n"); // not a place
+git(rl, "add", "-A");
+git(rl, "commit", "-qm", "two");
+const tech = join(tmp, "tech");
+const ov = join(tech, "00-overview.md"), area = join(tech, "area.md");
+w(ov, `# Technical Investigation: x\n\n> **Date**: 1\n> **Investigated at**: ${at}\n\n## Findings Summary\n\n| # | Finding |\n`);
+const areaText = `## Findings
+
+### Finding 1: Shifted
+- **Location**: \`src/a.js:1\`
+- **Evidence**: \`const shifted = 1;\`
+
+### Finding 2: Renamed
+- **Location**: \`src/old.js:1\`, \`src/b.js:2\`
+- **Evidence**: \`export const renamed = true;\`
+
+### Finding 3: Removed
+- **Location**: \`src/a.js:2\`
+- **Evidence**: \`const removed = 2;\`
+
+### Finding 4: Two places now
+- **Location**: \`src/gone.js:1\`
+- **Evidence**: \`return null;\`
+
+### Finding 5: Holds
+- **Location**: \`src/b.js:1\`
+- **Evidence**: \`const stays = 3;\`
+`;
+w(area, areaText);
+const rel = (): void => { const r = run(BIN, ["--root", rl, "--relocate", ov, area], { env: gitEnv() }); out = r.out + r.err; rc = r.code; };
+test("--relocate exits 1 when a finding is gone or ambiguous", () => { rel(); assert.equal(rc, 1, out); });
+test("--relocate: shifted lines move", () => lineOf(`moved ${area}:3 Finding 1: Shifted: src/a.js:1 -> src/a.js:3`));
+test("--relocate: a renamed file moves", () => lineOf(`moved ${area}:7 Finding 2: Renamed: src/old.js:1 src/b.js:2 -> src/new.js:1`));
+test("--relocate: a removed snippet is gone", () => has(`gone ${area}:11 Finding 3: Removed`));
+test("--relocate: a snippet at two places is ambiguous", () => has(`ambiguous ${area}:15 Finding 4: Two places now: 2 places`));
+test("--relocate: a holding citation is not reported", () => assert.ok(!out.includes("Finding 5"), out));
+test("--relocate: a cited path changed since the stamp is named", () => {
+  lineOf(`changed since ${at}: src/b.js`);
+  lineOf(`changed since ${at}: src/a.js`);
+});
+test("--relocate rewrites only the moved Locations, keeping a cite that still checks", () => {
+  const want = areaText.replace("`src/a.js:1`", "`src/a.js:3`").replace("`src/old.js:1`", "`src/new.js:1`");
+  assert.equal(readFileSync(area, "utf8"), want);
+});
+test("--relocate again moves nothing", () => { rel(); assert.ok(!out.includes("moved "), out); });
+test("--relocate with only moved findings exits 0", () => {
+  const one = join(tech, "one.md");
+  w(one, "## Findings\n\n### Finding 1: S\n- **Location**: `src/a.js:1`\n- **Evidence**: `const shifted = 1;`\n");
+  const r = run(BIN, ["--root", rl, "--relocate", one], { env: gitEnv() });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.ok(readFileSync(one, "utf8").includes("`src/a.js:3`"));
+});
+test("--relocate outside a git repository exits 2", () => { cc("--relocate", good); assert.equal(rc, 2, out); });
+
 // ak-evidence-status: a committed line with a quote and extra spaces is present, then gone with the removing commit.
 const g = join(tmp, "git");
 mkdirSync(g, { recursive: true });
@@ -275,21 +348,20 @@ const adEnv = { ...process.env, PATH: `${clock}${delimiter}${process.env.PATH ??
 const ad = (args: string[]): string => run(AD, args, { env: adEnv }).out;
 const queue = (root: string, d: string, sub = "tech-audit"): void => w(join(root, "docs", sub, d, "fix-queue.md"), "");
 for (const d of ["30_11_2025-auth-handling", "01_12_2025-auth-handling", "01_12_2025-auth-handling-2", "02_01_2026-other"]) queue(r, d);
-queue(r, "15_06_2025-auth-handling", "audit");
+queue(r, "15_06_2026-auth-handling", "audit"); // newer, but under the old docs/audit/, which is not read
 const o1 = JSON.parse(ad(["--root", r, "Auth & Handling"]));
 test("audit-dir creates today's folder", () => assert.ok(statSync(join(r, `docs/tech-audit/${today}-auth-handling`)).isDirectory()));
 test("audit-dir dir is absolute", () => assert.equal(o1.dir, `${r}/docs/tech-audit/${today}-auth-handling`));
 test("prev: newest by date in the name, then the -N suffix", () => assert.equal(o1.prev, `${r}/docs/tech-audit/01_12_2025-auth-handling-2/fix-queue.md`));
-test("prev under docs/tech-audit is not legacy", () => assert.equal(o1.legacy, false));
 w(join(r, `docs/tech-audit/${today}-auth-handling/fix-queue.md`), "");
 const o2 = JSON.parse(ad(["--root", r, "auth", "handling"]));
 test("a second run today gets -2", () => assert.equal(o2.dir, `${r}/docs/tech-audit/${today}-auth-handling-2`));
 test("a second run today follows the first", () => assert.equal(o2.prev, `${r}/docs/tech-audit/${today}-auth-handling/fix-queue.md`));
-const r2 = join(tmp, "legacy");
+const r2 = join(tmp, "old-audit");
 queue(r2, "15_06_2026-general-audit", "audit");
 const o3 = JSON.parse(ad(["--root", r2]));
 test("empty topic is general-audit", () => assert.equal(o3.dir, `${r2}/docs/tech-audit/${today}-general-audit`));
-test("a docs/audit prev is legacy", () => assert.equal(`${o3.legacy} ${o3.prev}`, `true ${r2}/docs/audit/15_06_2026-general-audit/fix-queue.md`));
+test("a queue under the old docs/audit is not read", () => assert.equal(o3.prev, null));
 w(join(r2, `docs/tech-audit/${today}-general-audit/fix-queue.md`), "");
 const o4 = JSON.parse(ad(["--root", r2, "аутентификация"]));
 test("a topic with no a-z0-9 gets its own topic-<cksum> slug", () => {

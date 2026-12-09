@@ -1,9 +1,10 @@
-// Gate (constitution VII): each plugin changed since the merge-base with BASE (default origin/develop) adds a line
+// Gate: each plugin changed since the merge-base with BASE (default origin/develop) adds a line
 // inside "## Unreleased" of its CHANGELOG, and changes neither its plugin.json version nor adds a released "## "
 // heading: the publish step versions, never this repository. No Unreleased line may open like an attribution line
 // (ak-forge refuses it in a PR body), and no Unreleased section gains a repeated "### <kind>" (a repeat the base
 // already has passes). Skipped for changes into main (PR base, pushed branch or checkout): they come from develop,
-// where this gate ran.
+// where this gate ran. On a workflow_dispatch run (an agent branch's CI) a changed plugin without an Unreleased line is a
+// notice, not a failure: the team's lead writes the lines once before the PR, whose run requires them.
 // Usage: node scripts/check-changelog-entry.ts [BASE] [HEAD]
 import { ATTRIBUTION_RE, changedPlugins, gitOut, pluginVersionAt, unreleasedLines } from "./lib/changelog.ts";
 
@@ -31,6 +32,7 @@ if (!mb) {
 
 let bad = 0;
 let checked = 0;
+const dispatch = process.env.GITHUB_EVENT_NAME === "workflow_dispatch";
 const fail = (m: string) => { bad++; console.log(`FAIL ${m}`); };
 const log = (ref: string, p: string) => gitOut(["show", `${ref}:plugins/${p}/CHANGELOG.md`]);
 const unreleased = (ref: string, p: string) => unreleasedLines(log(ref, p) ?? "");
@@ -54,7 +56,7 @@ for (const p of changedPlugins(mb, head)) {
   if (gitOut(["cat-file", "-e", `${head}:plugins/${p}/.claude-plugin/plugin.json`]) === null) { console.log(`skip ${p}: removed in ${head}`); continue; }
   const v0 = pluginVersionAt(mb, p);
   const v1 = pluginVersionAt(head, p);
-  if (v0 && v0 !== v1) fail(`${p}: plugin.json version ${v0} -> ${v1}; the publish step sets versions, never this repository (constitution VII)`);
+  if (v0 && v0 !== v1) fail(`${p}: plugin.json version ${v0} -> ${v1}; the publish step sets versions, never this repository`);
   const old = new Set(headings(mb, p));
   const l = headings(head, p).filter((h) => !/^## \[?Unreleased\]?(\s|$)/.test(h)).find((h) => !old.has(h));
   if (l) fail(`${p}: CHANGELOG adds the released heading '${l}'; entries stay under '## Unreleased', the publish step stamps versions`);
@@ -65,7 +67,8 @@ for (const p of changedPlugins(mb, head)) {
   // a new non-blank, non-heading line inside Unreleased; an edited entry counts as new
   const before = new Set(unreleased(mb, p));
   if (unreleased(head, p).some((x) => !before.has(x) && /^\s*[^#\s]/.test(x))) console.log(`PASS ${p}: Unreleased entry added`);
-  else fail(`${p}: files changed but plugins/${p}/CHANGELOG.md adds no line under '## Unreleased' (constitution VII)`);
+  else if (dispatch) console.log(`changelog-entry: ${p} has no Unreleased line; the PR run requires it`);
+  else fail(`${p}: files changed but plugins/${p}/CHANGELOG.md adds no line under '## Unreleased'`);
 }
 console.log(`check-changelog-entry: ${bad} failure(s), ${checked} changed plugin(s) since ${(gitOut(["rev-parse", "--short", mb]) ?? "").trim()}`);
 process.exit(bad === 0 ? 0 : 1);

@@ -1,0 +1,19 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-commit-on-main.ts",
+  "config": {
+    "hooks": {
+      "unattendedMerge": "on"
+    }
+  },
+  "env": {
+    "AK_UNATTENDED": "on"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "gh pr create --base develop --title \"feat: x\" --body-file /tmp/b"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

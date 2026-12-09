@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.3.0 (2026-12-09)
+
+### Deprecated
+
+- `HOOK_POST_EDIT_GATE`, `HOOK_STOP_QUALITY_GATE`, `HOOK_STOP_QUALITY_GATE_STRICT`: use `hooks.postEditChecks`, `hooks.endOfTurnChecks`, `hooks.defectExcuses`; the `/config` options `hook_post_edit_gate`, `hook_stop_quality_gate`, `hook_stop_quality_gate_strict`: deprecated: still read until the next release.
+- `qualityGates.skippedFiles`, `qualityGates.stop`, `guardrails.devServers.allowedProcessPatterns`, `contextBudgets`: use `qualityGates.skipChecksWhenOnly`, `qualityGates.endOfTurn`, `guardrails.devServers.ignoredListeners`, `context.budgets`; still read until the next release.
+- `AK_VERBOSE`, `AK_COMPACT_QUALITY_LOGS`, `AK_FILE`: use `AK_CHECK_OUTPUT=full|compact` and `AK_EDITED_FILE`; still read until the next release.
+
+### Added
+
+- `ak-check-all` on GitHub Actions (`GITHUB_ACTIONS=true`) ends with one `::error title=<gate>::FAIL <gate>` annotation
+  per failed gate, so ak-git's `ak-pr-wait` and `ak-branch-ci` name the failed gates on a job's FAIL line; past 10 failed
+  gates (GitHub keeps 10 per step) the 10th annotation holds the rest.
+- `code-review-semantic` names a loosened assertion (a weaker matcher, a removed `expect`, a widened tolerance) as a finding; a tightened one is none.
+- `weakened-tests`: at the end of a turn reports deleted tests and added skip or only markers (JS/TS, Python, Go) in the change set since the development branch, once per new or changed set; `hooks.weakenedTests` (`"off"`, `"on"` default, `"strict"`: blocks the turn at most twice per finding set, then shows the findings), kept under `godMode` as a report; `qualityGates.testFiles` adds test-file globs to the built-in patterns. `ak-check-all` runs it as a step in full and `--changed` runs (`PASS`, `FAIL` in strict mode, `SKIP` without a merge-base; the findings after the count line, also before the "no quality gates configured" line). `ak-config --explain` notes that `godMode` turns a strict `hooks.weakenedTests` into report only.
+- `qualityGates.ci` entries take `"network": true`: a failing one reports `FAIL <name> (needs the network)`, and a change matching its `paths` runs it even when only `skipChecksWhenOnly` files changed.
+- `ak-config --explain [<key prefix>]`: every key, its value and its source (kit default, a file, `env HOOK_<NAME> (<where>)`, an old name), with a godMode banner and broken-file lines; needs no jq.
+- `AK_CHECK_OUTPUT=full|compact` sets `ak-check-all`'s output mode.
+- `godMode` config key: `"godMode": true` in the kit config skips `post-edit-gate` and the end-of-turn gate; edit
+  recording keeps running.
+
+### Removed
+
+- The Windows-only paths of the hooks, the bins and the shared `src/lib.ts`: the drive-letter conversion before file
+  access, the PATHEXT lookup, the `.cmd` start through `cmd.exe`, the Git Bash search and the netstat/PowerShell
+  process source (`AK_PROC_SOURCE=win`). Linux and macOS behave as before.
+- `ak-check-all` and `ak-config` drop their Windows-only branches (`taskkill` for the gates' process tree, `jq -b`):
+  the kit supports Linux and macOS only.
+
+### Fixed
+
+- README: a cloned or foreign repository gets no `endOfTurn` gates; it named the old `stop` key.
+- `src/lib.ts` synced: a new `items()` export (jq's `.[]?`).
+
+### Behavior
+
+- Hook switches are `hooks.postEditChecks`, `hooks.endOfTurnChecks` and `hooks.defectExcuses` of the kit config (`HOOK_<NAME>` overrides one). The defect-excuse check no longer depends on the end-of-turn checks. Files edited while the end-of-turn checks are off are never gated after they are turned back on.
+- `ak-config '<filter>'` prints kit defaults when the project sets nothing (`.release.requirePassingChecks` prints `true`).
+- `post-edit-gate` sets `AK_EDITED_FILE` (and `AK_FILE`, until the next release) to the edited file.
+- The kit config is found by walking up to the first folder holding `.agent-kit/config.json` or `config.local.json` (a lone or nested `config.local.json` now applies), never above the git top level; outside a repository only the working folder's own `.agent-kit/` is read. A `.agent-kit/` above the repository is no longer read: `/kit-doctor` and the session-start notice name it.
+- A linked worktree without its own `.agent-kit/config.local.json` reads the primary checkout's.
+- A kit config file that is not valid JSON, not an object or nested deeper than 64 levels no longer turns every config-driven check off: that file is skipped and named, and the kit default and the other file apply.
+- A kit default now applies when the project sets nothing (`hooks.*` at today's values, `release.requirePassingChecks: true`, the built-in skip list, `worktrees.root`); a project with no config decides as before.
+- `ak-check-all` and the post-edit gate run a gate's command in `gitBash()` (`src/lib.ts`: `AK_BASH`, else bash); the
+  bash `hooks/_lib.sh` is gone.
+- The post-edit gate and the Stop gate are TypeScript too (`hooks/main.mjs PostToolUse post-edit-gate`, `hooks/main.mjs Stop|SessionStart|SubagentStop stop-quality-gate`; sources `src/hooks/post-edit-gate.ts`, `src/hooks/stop-quality-gate.ts`; both `.sh` files are gone), with the same decisions and messages. A `postEdit` entry's `run` still runs in bash (or `AK_BASH`); the Stop gate still reads `ak-check-all --stamp`.
+
+### Changed
+
+- `src/lib.ts` synced: the kit knows the config key `git.ciApp` (ak-git `ak-forge`'s GitHub App for CI calls).
+- `src/lib.ts` synced: the kit knows the config keys `git.ciWorkflow` (default `ci.yml`) and `git.ciHostedOverflow`,
+  read by ak-git's `ak-branch-ci`. Nothing changes in this plugin.
+- `src/lib.ts` synced: the shared config tables know the new `hooks.unattendedMerge` switch.
+- Homepage and repository URLs name `ivan-ii-tech-digital/agent-kit`: the public repository moved to its owner's account (the old address redirects).
+- Every hook pins `"shell": "bash"`; edited-file paths go through the shared `ak_normpath` helper before use.
+- `fixing-found-bugs` names "merge" or "land" as the words that let a PR merge.
+- `ak-check-all --checklists` reads `review.pathChecklists` through `pathChecklists()` in `src/lib.ts`, the reader `/ak-init` uses for `REVIEW.md`; its output is unchanged.
+
 ## 0.2.0 (2026-12-02)
 
 ### Added

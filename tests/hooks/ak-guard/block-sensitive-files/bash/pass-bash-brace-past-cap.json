@@ -1,0 +1,13 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "a word past 256 brace alternatives is judged as written (no expansion blow-up in a fail-closed hook)",
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "tee x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} < y"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "sweep": true
+}

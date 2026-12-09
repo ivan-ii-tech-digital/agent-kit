@@ -1,7 +1,6 @@
 ---
 name: startup.brand
-description: Positioning and voice interview, one question at a time and resumable, ending in a brandbook in docs/business/brand/.
-disable-model-invocation: true
+description: "Use when the user asks to work on positioning, voice or the brandbook: an interview, one question at a time and resumable, ending in a brandbook in docs/business/brand/."
 argument-hint: "[notes or a section to revise]"
 ---
 
@@ -23,7 +22,12 @@ to revise and run only that step. Otherwise start at step 1.
 ## Interview
 
 One question per message (a single question, never a list of sub-points), skipping what the record
-answers (cite the line). After each answer the user confirms, write its section into the brandbook
+answers (cite the line). The question asks only what its step names: nothing from the read-back's
+Missing list (size, region, price, who orders) is folded in, and no menu of example answers. This
+rule wins over `clarify-first`'s list of open questions: a Conflicting item, a missing fact or any
+other open point met during a step is kept, neither asked nor listed next to the step's question, and
+raised one at a time once the user confirms the step's answer (as the next question, or inside the
+step it belongs to); none is dropped. After each answer the user confirms, write its section into the brandbook
 and set `Status: draft · next: <the next step>`, so a stopped session resumes there.
 
 1. **Audience**: who it is for, and who is deliberately out.

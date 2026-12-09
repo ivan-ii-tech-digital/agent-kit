@@ -1,0 +1,27 @@
+{
+  "hook": "plugins/ak-git/bin/ak-git-sync",
+  "description": "A git folder the sync cannot write is named as such: a fetch that fails on a read-only .git is not blamed on credentials, and a merge that fails on read-only objects is not called a conflict (setup runs the sync from a linked worktree for each and checks its report; the hook run afterwards, write bits restored, is a plain sync)",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -C {{PROJ}} -c user.name=t -c user.email=t@t commit -q --allow-empty -m init",
+    "git init -q --bare {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} remote add origin {{PROJ}}/.origin.git",
+    "git -C {{PROJ}} push -q origin main",
+    "git -C {{PROJ}} fetch -q origin",
+    "git -C {{PROJ}} worktree add -q -b feat/a {{PROJ}}/.claude/worktrees/a main && echo a > {{PROJ}}/.claude/worktrees/a/a && git -C {{PROJ}}/.claude/worktrees/a add a && git -C {{PROJ}}/.claude/worktrees/a -c user.name=t -c user.email=t@t commit -q -m a",
+    "git clone -q -b main {{PROJ}}/.origin.git {{PROJ}}/../c && git -C {{PROJ}}/../c -c user.name=t -c user.email=t@t commit -q --allow-empty -m remote && git -C {{PROJ}}/../c push -q origin main",
+    "find {{PROJ}}/.git -type d -exec chmod a-w {} +",
+    "cd {{PROJ}}/.claude/worktrees/a && o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" 2>&1); find {{PROJ}}/.git -type d -exec chmod u+w {} +; echo \"$o\"; echo \"$o\" | grep -q 'git fetch origin failed (no write permission in {{PROJ}}/.git)' && ! echo \"$o\" | grep -q credential",
+    "git -C {{PROJ}} fetch -q origin",
+    "find {{PROJ}}/.git/objects -type d -exec chmod a-w {} +",
+    "cd {{PROJ}}/.claude/worktrees/a && o=$(\"$CLAUDE_PLUGIN_ROOT/bin/ak-git-sync\" 2>&1); find {{PROJ}}/.git/objects -type d -exec chmod u+w {} +; echo \"$o\"; echo \"$o\" | grep -q 'could not merge origin/main (no write permission in {{PROJ}}/.git/objects)' && ! echo \"$o\" | grep -q conflict"
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "reasonContains": "primary (main): "
+}

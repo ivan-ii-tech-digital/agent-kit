@@ -1,0 +1,20 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-notice.ts",
+  "description": "A saved /config option (settings pluginConfigs) counts; one equal to its default does not",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/cfgdir && printf '%s\\n' '{\"pluginConfigs\":{\"ak-guard@agent-kit\":{\"options\":{\"hook_careful\":false,\"hook_dev_servers\":true}}}}' > {{PROJ}}/cfgdir/settings.json"
+  ],
+  "env": {
+    "CLAUDE_CONFIG_DIR": "{{PROJ}}/cfgdir"
+  },
+  "payload": {
+    "session_id": "s-1",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "shown": "1 old config name in use (hook_careful)"
+}

@@ -2,7 +2,8 @@
 # Offline check of the eval cases' deterministic graders (no model calls). Each case with a regex (on a file or the
 # trace), file_exists or tool_used grader has samples under tests/graders/<plugin>/<case>/: good and decoy-<name>,
 # each an overlay folder laid over the case's scaffold, a stream-json trace (<sample>.jsonl) and/or a script run in
-# the tree (<sample>.sh). Every such grader must pass on good and fail on at least one decoy (the untouched scaffold
+# the tree (<sample>.sh); good-<name> samples (e.g. good-curly) are more goods. Every such grader must pass on every good
+# and fail on at least one decoy (the untouched scaffold
 # with an empty trace counts as one), so a grader that passes everything or nothing is caught.
 # Semantics follow claude plugin eval: regex is a JavaScript RegExp search (run in node) over the file, or over the
 # trace's messages as compact JSON, one per line; a missing target file fails the grader; tool_used counts the
@@ -129,7 +130,7 @@ def samples(fixture):
         name, ext = os.path.splitext(os.path.basename(p))
         if os.path.isdir(p):
             names.add(os.path.basename(p))
-        elif ext in (".jsonl", ".sh") and (name == "good" or name.startswith("decoy-")):
+        elif ext in (".jsonl", ".sh") and (name == "good" or name.startswith(("good-", "decoy-"))):
             names.add(name)
         else:
             problems.append(f"{os.path.basename(p)}: not a sample (a folder, .jsonl or .sh)")
@@ -155,10 +156,12 @@ def check_case(graders, scaffold, fixture):
             tree = os.path.join(tmp, name)
             trees[name] = grade(graders, tree, build(scaffold, overlay, script, tree), trace)
     for i, g in enumerate(graders):
-        if not trees["good"][i]:
-            problems.append(f"{g['name']}: fails on good/ (passes nothing?)")
-        if all(trees[n][i] for n in trees if n != "good"):
-            problems.append(f"{g['name']}: passes on every decoy ({', '.join(n for n in trees if n != 'good')})")
+        for n in trees:
+            if (n == "good" or n.startswith("good-")) and not trees[n][i]:
+                problems.append(f"{g['name']}: fails on {'good/' if n == 'good' else n} (passes nothing?)")
+        bad = [n for n in trees if n != "good" and not n.startswith("good-")]
+        if all(trees[n][i] for n in bad):
+            problems.append(f"{g['name']}: passes on every decoy ({', '.join(bad)})")
     for n in trees:
         if n.startswith("decoy-") and all(trees[n]):
             problems.append(f"{n}: passes every grader (the case scores it as good)")

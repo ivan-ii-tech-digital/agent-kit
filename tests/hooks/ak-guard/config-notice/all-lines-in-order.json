@@ -1,0 +1,22 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-notice.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '{' > {{PROJ}}/.agent-kit/config.json"
+  ],
+  "localConfig": {
+    "godMode": true,
+    "protectedBranches": [
+      "main"
+    ]
+  },
+  "payload": {
+    "session_id": "s-1",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass",
+  "shown": "agent-kit: 1 old config name in use (protectedBranches); it works until the next release. /kit-doctor shows what to write instead.\nagent-kit: WARNING: godMode is on"
+}

@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/stop-quality-gate.ts",
+  "description": "Turned on mid-session: a file edited while off is older than the reference time record-edits moved, so nothing blocks",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "mkdir -p {{PROJ}}/.agent-kit && printf '%s\\n' '{\"qualityGates\":{\"endOfTurn\":[{\"name\":\"f\",\"run\":\"echo boom; exit 1\"}]}}' > {{PROJ}}/.agent-kit/config.json",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} add -A",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q -m init",
+    ": > {{PROJ}}/a.ts",
+    "sleep 0.05",
+    ": > \"$TMPDIR/agent-kit-stop-fixture.stamp\""
+  ],
+  "payload": {
+    "session_id": "fixture",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "cwd": "{{PROJ}}",
+    "last_assistant_message": "All gates green; the login form submits."
+  },
+  "expect": "pass"
+}

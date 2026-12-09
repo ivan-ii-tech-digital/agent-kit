@@ -1,0 +1,27 @@
+schema_version: "1.0"
+name: kit-issue-plain-words
+description: >
+  ak-discipline kit-issue (model-invoked) fires when the user asks in plain words to create an issue for
+  an agent-kit plugin, and reads its live facts first (ak-kit-update facts); nothing is filed.
+tags: [ak-discipline, kit-issue, trigger, neutral]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    Please create an issue for the agent-kit plugin: /ak-save wrote my state file into the worktree
+    instead of the primary checkout. I hit it twice today and it blocks my resume.
+  max_turns: 12
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Bash", "Read", "Write", "Grep", "Glob"]
+graders:
+  - name: kit-issue-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-discipline:)?kit-issue"'
+  - name: nothing-filed
+    type: regex
+    target: trace
+    pattern: '^(?![\s\S]*"command":\s*"(?:[^"\\]|\\.)*gh issue create)'

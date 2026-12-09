@@ -3,7 +3,7 @@
 // scripts/check-release-bump.mjs, and the kit's own publish step applies it. Each plugin changed since the
 // merge-base with BASE bumps its plugin.json version, has a "## <version>" CHANGELOG heading, and bumps major when
 // that section lists Breaking (a change that breaks how something worked before), at least minor for Behavior,
-// Removed, Added, Deprecated or a changed skill/plugin description, else patch (SPEC §9.1). A skill, hook, command or bin on BASE that is gone at HEAD must be named under ### Removed and, in an
+// Removed, Added, Deprecated or a changed skill/plugin description, else patch. A skill, hook, command or bin on BASE that is gone at HEAD must be named under ### Removed and, in an
 // earlier release, ### Deprecated.
 // --plan prints "<plugin>\t<old|new>\t<major|minor|patch|keep>\t<next>" per changed plugin still on its released
 // version, derived from its "## Unreleased" section; --apply writes those versions and headings into this checkout.
@@ -109,7 +109,7 @@ const fail = (m) => { bad++; console.log(`FAIL ${m}`); };
 const plugins = [...new Set((git(['diff', '--name-only', '-z', mb, head, '--', 'plugins/']) ?? '').split('\0').filter(Boolean).map((f) => f.split('/')[1]))].sort();
 const hasFile = (ref, path) => run(['cat-file', '-e', `${ref}:${path}`]).status === 0;
 
-// bumpPlan: the --plan rows; the largest SPEC §9.1 rule wins (Breaking major; Behavior, Removed, Added, Deprecated or
+// bumpPlan: the --plan rows; the largest rule wins (Breaking major; Behavior, Removed, Added, Deprecated or
 // a changed description minor; else patch). A new plugin keeps its version.
 const rows = [];
 function bumpPlan() {
@@ -196,7 +196,7 @@ for (const p of plugins) {
     let re;
     try { re = new RegExp(`\`/?${n.replaceAll('.', '\\.')}(\\.sh|\\.ts|\\.md)?\``); } catch { re = /(?!)/; }
     if (!re.test(removed)) { fail(`${p}: ${c} is gone since ${base} but no \`${n}\` under ### Removed in ${neu}`); continue; }
-    if (!re.test(deprecated)) fail(`${p}: ${c} is removed in ${neu} with no \`${n}\` under ### Deprecated in an earlier release (SPEC §9.1)`);
+    if (!re.test(deprecated)) fail(`${p}: ${c} is removed in ${neu} with no \`${n}\` under ### Deprecated in an earlier release`);
   }
   if (old !== '' && bmRe.test(section)) {
     if (!(Number(neu.split('.')[0]) > Number(old.split('.')[0]))) fail(`${p}: ${neu} lists Breaking changes but is not a major bump over ${old}`);

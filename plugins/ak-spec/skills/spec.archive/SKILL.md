@@ -1,8 +1,7 @@
 ---
 name: spec.archive
-description: Archive finished roadmap work into docs/archive/ — a change (once merged into the development branch; no release needed), an epic or a phase with everything under it, named by folder path or id; with no argument, list what is ready and what blocks the rest. Blocked work gets a proposal (finish, move, split into a change request, drop) and you decide each.
+description: "Use when the user asks to archive finished roadmap work into docs/archive/: a change (once merged into the development branch; no release needed), an epic or a phase with everything under it, named by folder path or id; with no argument, list what is ready and what blocks the rest. Blocked work gets a proposal (finish, move, split into a change request, drop) and the user decides each."
 argument-hint: "[<change-id | change folder path | phase or epic id or folder path>]"
-disable-model-invocation: true
 ---
 
 ## Request

@@ -1,0 +1,17 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/block-sensitive-files.ts",
+  "description": "A copy onto the marketplaces folder itself writes plugin copies, though it names no file below it; on by default",
+  "env": {
+    "HOME": "{{PROJ}}/home"
+  },
+  "payload": {
+    "tool_name": "Bash",
+    "tool_input": {
+      "command": "cp -r /x ~/.claude/plugins/marketplaces"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "deny",
+  "reasonContains": "/home/.claude/plugins/marketplaces. Installed plugin files are copies that the next install or update overwrites. Fix the plugin at its source (the marketplace repository) instead. (ak-guard: block-sensitive-files; only godMode turns it off)",
+  "sweep": true
+}

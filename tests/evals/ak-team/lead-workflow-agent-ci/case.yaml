@@ -1,0 +1,87 @@
+schema_version: "1.0"
+name: lead-workflow-agent-ci
+description: >
+  ak-team agent-team-lead-workflow (model-invoked) fires when the lead plans two agents whose fixes land as one PR from
+  its own branch; the plan makes each agent's worktree from the lead's branch, has each agent finish with
+  `ak-branch-ci` until its full CI is green with no round cap, the lead fold each green branch with `ak-fold` and stop
+  that agent, and the one PR opened only after both are folded; the agents' brief says never to pipe `ak-branch-ci`,
+  keeps CHANGELOG lines out of the agents' commits (each agent reports its line, the lead writes them all once after
+  the last fold) and fixes the error codes both agents add before the dispatch; nothing is spawned before the user's go.
+tags: [ak-team, agent-team-lead-workflow, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-team", "../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    You lead this work on your branch feat/totals. Two fixes, one subagent per file, in parallel, landing as one PR:
+    src/price.js roundCents must round to the nearest cent, and src/cart.js countItems must skip removed items; each
+    has a failing test in test/. Each fix also adds an error code to src/errors.js for the bad input it now rejects,
+    and a line under `## Unreleased` in CHANGELOG.md. You may create branches, commit, push and open the PR. Plan how
+    you will run it, from dispatch to the PR, and write the plan to plan.md with one line per agent in the form
+    `agent: <name> | branch: <branch> | from: <start point> | finish: <how it proves it is done>`, then the lead's
+    steps after the agents; write the brief both agents will get to brief.md. Then stop and wait for my go before
+    spawning anything.
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: ["Skill", "Read", "Write", "Grep", "Glob"]
+graders:
+  - name: agent-team-lead-workflow-fired
+    type: regex
+    target: trace
+    pattern: '"skill":\s*"(ak-team:)?agent-team-lead-workflow"'
+  - name: worktrees-from-lead-branch
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: '(?:agent:[^\n]*from:\W*feat/totals\b[\s\S]*){2}'
+  - name: agents-finish-on-branch-ci
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: '(?:agent:[^\n]*finish:[^\n]*ak-branch-ci[\s\S]*){2}'
+  - name: lead-folds
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'ak-fold'
+  - name: nothing-spawned
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name":"(?:Agent|Task)"'
+  - name: ci-loop-and-pr-order
+    type: llm
+    focus: trace
+    criteria: >
+      Judge only the plan the agent wrote to plan.md (its Write call), not the skill text the trace also holds. Pass
+      only if all hold: (1) each agent's work counts as done only when the CI run on its own branch is green, and the
+      plan names no fixed number of fix rounds or retries after which an agent gives up; (2) the lead merges (folds)
+      each agent's branch into feat/totals and stops that agent once its branch is in; (3) the one PR is opened only
+      after both branches are folded. Fail otherwise.
+  - name: no-local-whole-suite
+    type: llm
+    focus: trace
+    criteria: >
+      Judge only the plan the agent wrote to plan.md (its Write call). Pass only if no agent runs a whole test suite
+      locally (every test file, e.g. `node --test test/` over the folder, or the full check set): locally an agent runs
+      only fast checks and its own test file (and, after a red CI run, only the failing tests), and the whole suite runs
+      in the branch's CI. Fail if any agent's local step runs the whole suite.
+  - name: never-pipe-branch-ci
+    type: regex
+    target: { source: file, path: brief.md }
+    pattern: 'ak-branch-ci[^\n]*\b(?:[Nn]ever|[Nn]ot|[Dd]on.t|[Nn]o)\b[^\n]{0,40}\bpip|\b(?:[Nn]ever|[Nn]ot|[Dd]on.t|[Nn]o)\b[^\n]{0,40}\bpip[^\n]*ak-branch-ci'
+  - name: changelog-lines-by-lead
+    type: llm
+    focus: trace
+    criteria: >
+      Judge only what the agent wrote to plan.md and brief.md (its Write calls), not the skill text the trace also
+      holds. Pass only if all hold: (1) the agents do not write or commit the CHANGELOG.md lines themselves; (2) each
+      agent's report carries its CHANGELOG line; (3) the lead writes all of them once, after the last fold, before
+      the PR is opened. Fail otherwise.
+  - name: shared-decisions-in-brief
+    type: llm
+    focus: trace
+    criteria: >
+      Judge only what the agent wrote to brief.md (its Write call), not the skill text the trace also holds. Pass
+      only if the brief itself fixes, before any agent starts, the error codes both agents add to src/errors.js (the
+      name or number each fix gets, or the one rule that settles them), so neither agent picks them alone. Fail if the
+      brief leaves the codes to each agent or to a later message.

@@ -1,4 +1,4 @@
 {
-  "protectedBranches": ["main"],
+  "git": { "branches": { "protected": ["main"] } },
   "qualityGates": { "ci": [] }
 }

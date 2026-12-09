@@ -1,8 +1,7 @@
 ---
 name: spec.verify
-description: Grade every AC and EC of a change folder against the code at HEAD (covered by a passed test, by code only, a gap, or changed), with the frozen-requirements and unplanned-file checks; a gap blocks the PR until it is fixed or accepted by name.
+description: "Use when the user asks to verify a change folder against the code: grades every AC and EC at HEAD (covered by a passed test, by code only, a gap, or changed), with the frozen-requirements and unplanned-file checks; a gap blocks the PR until it is fixed or accepted by name."
 argument-hint: <CHANGE_DIR> [--set spec-verify.<field>=<value> ...]
-disable-model-invocation: true
 model: sonnet
 ---
 
@@ -14,10 +13,10 @@ $ARGUMENTS
 
 The acceptance check of a change folder. One fresh agent, the `spec-verify` seat of the `spec-implement` team
 (Sonnet by default; `--set spec-verify.model=opus` or `teams.spec-implement.seats.spec-verify` switches it), grades
-every AC and EC against the code with evidence. It never saw the build. `/spec.implement` runs the same seat in
-Phase 7: its lead runs step 2 below (no check-set run of step 3: 7a takes the newest log, 7d's one full run feeds the
-re-check) and gives the agent the section "Procedure". You read only the agent's
-verdict lines, never the spec files.
+every AC and EC against the code with evidence. It never saw the build. `/spec.implement` runs the same seat as its
+agent QA (Phase 8), once, after the code review approved: its lead runs step 2 below (no check-set run of step 3:
+agent QA's full gate run gives the log), gives the agent the section "Procedure", and after a fix resumes it for the
+section "Re-check". You read only the agent's verdict lines, never the spec files.
 
 ## Run on its own
 
@@ -32,7 +31,7 @@ verdict lines, never the spec files.
    been written on this branch). Exit 2: say its message and stop. `dirty`: say the verdict covers HEAD only.
 3. **Log.** `log` is the newest `## Gate runs` line of `6-verification/verification.md` whose log still exists.
    None counts (`log_counts_at_head` false): run the check set once,
-   `AK_VERBOSE=1 ak-check-all >"<CHANGE_DIR>/6-verification/logs/check-all-<sha12>.log" 2>&1` in `<WT>` (ak-quality
+   `AK_CHECK_OUTPUT=full ak-check-all >"<CHANGE_DIR>/6-verification/logs/check-all-<sha12>.log" 2>&1` in `<WT>` (ak-quality
    on; else there is no log; a new `logs/` gets a `.gitignore` holding `*`). Name a log by its path from `<WT>`.
 4. **Seat.** `ak-resolve-team spec-implement --team "${CLAUDE_PLUGIN_ROOT}/teams/spec-implement/team.json" --project
    <WT> --worktree <WT>` plus any `--set` from the input, to `<scratchpad>/team.resolved.json`; print its summary
@@ -41,8 +40,8 @@ verdict lines, never the spec files.
    (`fresh` by default). The prompt lists its `readFirst`, `roleFile` and `instructionsFile`, this file
    (`${CLAUDE_PLUGIN_ROOT}/skills/spec.verify/SKILL.md`, section Procedure), `CHANGE_DIR`, `<WT>`, the HEAD and base
    SHAs, the input paths (the log with its SHA and whether it counts at HEAD), the ids the user already accepted
-   (from `verification.md`) and the output path. Check its file's headings (`grep -n '^#'`; one fix round), then stop
-   it.
+   (from `verification.md`) and the output path. Check its file's headings (`grep -n '^#'`; a missing one goes back to it until
+   every heading is there), then stop it.
 6. **Record** in `<CHANGE_DIR>/6-verification/verification.md` (filled from
    `${CLAUDE_PLUGIN_ROOT}/templates/6-verification/verification.md` when absent): the `Acceptance` line of `## Exit`
    with the verdict and `Checked: <HEAD>`, and one `## Findings` row per `gap` and `freeze` row (from `spec-verify`,

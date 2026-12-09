@@ -79,10 +79,11 @@ export function selfChecks(kit = resolve(import.meta.dirname, "../..")): SelfChe
       run: async () => { const o = await runner(["--root", join(st, "mismatch")]); return { ok: o.code !== 0 && has(o, /^FAIL .*case names/m), out: both(o) }; },
     },
     {
-      name: "coverage gaps are reported (missing switch case, missing absent-config case)",
+      name: "coverage gaps are reported (missing HOOK_* and hooks.<key> off cases, missing absent-config case)",
       run: async () => {
         const o = await runner(["--root", join(st, "uncovered")]);
-        return { ok: o.code !== 0 && has(o, /^FAIL coverage .*HOOK_UNCOVERED/m) && has(o, /^FAIL coverage .*absent-config/m), out: both(o) };
+        const gaps = [/^FAIL coverage .*HOOK_UNCOVERED/m, /^FAIL coverage .*hooks\.example: "off"/m, /^FAIL coverage .*absent-config/m];
+        return { ok: o.code !== 0 && gaps.every((re) => has(o, re)), out: both(o) };
       },
     },
     {
@@ -102,10 +103,10 @@ export function selfChecks(kit = resolve(import.meta.dirname, "../..")): SelfChe
       },
     },
     {
-      name: "mutate: every toy deny/ask is killed; an unguarded deny is named",
+      name: "mutate: every toy deny/ask/block is killed; an unguarded deny is named",
       run: async () => {
         const [a, b] = await Promise.all([runner(["--root", st, "--mutate"]), runner(["--root", join(st, "gaps"), "--mutate"])]);
-        const ok = a.code === 0 && has(a, /^PASS mutate .*toy-deny\.ts:[0-9]+ ask — killed/m) && b.code !== 0 && has(b, /^FAIL mutate plugins\/g\/src\/hooks\/g\.ts:[0-9]+ deny — survives/m);
+        const ok = a.code === 0 && has(a, /^PASS mutate .*toy-deny\.ts:[0-9]+ ask — killed/m) && has(a, /^PASS mutate .*toy-stop\.ts:[0-9]+ block — killed by .*block-json\.json/m) && b.code !== 0 && has(b, /^FAIL mutate plugins\/g\/src\/hooks\/g\.ts:[0-9]+ deny — survives/m);
         return { ok, out: both(a, b) };
       },
     },

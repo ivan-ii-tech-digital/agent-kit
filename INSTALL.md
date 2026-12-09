@@ -12,26 +12,25 @@ agent-kit installs two ways:
 
 | OS | Status |
 |---|---|
-| Linux | Proven: the full test suite runs in CI on every change. |
-| macOS | The full test suite passes on macOS (Apple Silicon), run locally; the macOS CI job runs on demand, not on every change. Report problems as issues. |
-| Windows (Git Bash) | Not yet verified: the Windows CI run fails in most suites. Use it at your own risk and report what you find; contributions that make the Windows jobs green are welcome. |
+| Linux | Supported: the full test suite runs in CI on every change. |
+| macOS | Supported: the full test suite runs on macOS before every release that changes the plugins' code. |
 
 ## Requirements
 
 Install these before the plugins. `/kit-doctor` (and `/ak-init`) checks every line and names the fix.
 
-| Tool | Needed for | Linux | macOS | Windows |
-| --- | --- | --- | --- | --- |
-| Claude Code 2.1.139+ | the hooks, which it starts as `node` directly, with no shell (required) | `claude update` | `claude update` | `claude update` |
-| Node.js 24+ | every hook and kit command: they are TypeScript run by Node.js (required) | your distro, NodeSource, or `nvm install 24` | `brew install node` (24 or newer) | `winget install OpenJS.NodeJS.LTS` |
-| git | everything (required) | `sudo apt install git` | `xcode-select --install` | Git for Windows (`winget install Git.Git`) |
-| bash 4.4+ | your quality-gate commands, and Claude Code's Bash tool, which runs the skills' commands (required) | ships with the OS | `brew install bash`, Homebrew first on PATH (below) | Git Bash, from Git for Windows (below) |
-| jq 1.6+ | `ak-config` and the skills' jq commands (required) | `sudo apt install jq` | `brew install jq` | `winget install jqlang.jq` (1.7+) |
-| gh | opening, merging and syncing pull requests on GitHub | [cli.github.com](https://cli.github.com) | `brew install gh` | `winget install GitHub.cli` |
-| glab | the same on GitLab | `sudo snap install glab` | `brew install glab` | `winget install GLab.GLab` |
-| Python 3 (`python3`) | `/reflect`, `/context-audit` (optional) | `sudo apt install python3` | `xcode-select --install` | Microsoft Store Python (the python.org installer adds `python`, not `python3`) |
-| ripgrep (`rg`) | the `vet-external-agent-content` scans (optional) | `sudo apt install ripgrep` | `brew install ripgrep` | `winget install BurntSushi.ripgrep.MSVC` |
-| tmux | teammate panes in `ak-team` (optional) | `sudo apt install tmux` | `brew install tmux` | WSL only |
+| Tool | Needed for | Linux | macOS |
+| --- | --- | --- | --- |
+| Claude Code 2.1.139+ | the hooks, which it starts as `node` directly, with no shell (required) | `claude update` | `claude update` |
+| Node.js 24+ | every hook and kit command: they are TypeScript run by Node.js (required) | your distro, NodeSource, or `nvm install 24` | `brew install node` (24 or newer) |
+| git | everything (required) | `sudo apt install git` | `xcode-select --install` |
+| bash 4.4+ | your quality-gate commands, and Claude Code's Bash tool, which runs the skills' commands (required) | ships with the OS | `brew install bash`, Homebrew first on PATH (below) |
+| jq 1.6+ | `ak-config` and the skills' jq commands (required) | `sudo apt install jq` | `brew install jq` |
+| gh | opening, merging and syncing pull requests on GitHub | [cli.github.com](https://cli.github.com) | `brew install gh` |
+| glab | the same on GitLab | `sudo snap install glab` | `brew install glab` |
+| Python 3 (`python3`) | `/reflect`, `/context-audit` (optional) | `sudo apt install python3` | `xcode-select --install` |
+| ripgrep (`rg`) | the `vet-external-agent-content` scans (optional) | `sudo apt install ripgrep` | `brew install ripgrep` |
+| tmux | teammate panes in `ak-team` (optional) | `sudo apt install tmux` | `brew install tmux` |
 
 Without Node.js 24+ the kit looks installed but does not work: the sensitive-files and protected-branch
 guards fail closed and block every edit and Bash command, and every other hook checks nothing.
@@ -39,14 +38,6 @@ guards fail closed and block every edit and Bash command, and every other hook c
 **macOS.** Apple's `/bin/bash` is 3.2, too old for the kit. After `brew install bash`, keep Homebrew first on
 PATH: add `eval "$(brew shellenv)"` to your shell profile. If you install a versioned Node.js formula
 (`node@24`), Homebrew does not link it; put its `bin` folder on PATH as `brew` tells you.
-
-**Windows.** Claude Code needs Git Bash (from Git for Windows) to run Bash commands, and your quality gates
-run in it too. If Git Bash is not in its default place, set `CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe`
-in your settings `env`. Never point it at `C:\Windows\System32\bash.exe` or a `WindowsApps` `bash.exe`:
-those start WSL, which cannot see your checkout. jq must take the `-b` flag (any 1.7+, or a Windows build of
-1.6). Windows does not show which folder another program runs in, so session-start cleanup lists merged
-worktrees for you to remove instead of removing them, and the check for a dev server left running is off.
-WSL works too and behaves as Linux.
 
 **GitLab.** The kit picks the forge from the `origin` URL. For a self-hosted GitLab, several accounts on
 one host, or SSH host aliases, see section 12 of [docs/setup.md](docs/setup.md).
@@ -58,14 +49,14 @@ one host, or SSH host aliases, see section 12 of [docs/setup.md](docs/setup.md).
 Once per machine:
 
 ```sh
-claude plugin marketplace add II-Tech-Ivan-Ivanov/agent-kit
+claude plugin marketplace add ivan-ii-tech-digital/agent-kit
 claude plugin install ak-core@agent-kit
 ```
 
 Or the same inside a Claude Code session, sent as two separate messages:
 
 ```text
-/plugin marketplace add II-Tech-Ivan-Ivanov/agent-kit
+/plugin marketplace add ivan-ii-tech-digital/agent-kit
 /plugin install ak-core@agent-kit
 ```
 
@@ -184,7 +175,7 @@ The [Skills CLI](https://skills.sh) copies skills from a repository into the ski
 and many other agents:
 
 ```sh
-npx skills add II-Tech-Ivan-Ivanov/agent-kit
+npx skills add ivan-ii-tech-digital/agent-kit
 ```
 
 It finds every kit skill (`plugins/*/skills/*/SKILL.md`); without flags it asks which ones to install and
@@ -212,8 +203,8 @@ Every other skill needs its plugin: they run kit commands (`ak-forge`, `ak-check
 ak-startup, all of ak-team, and `/ak-init`, `/kit-doctor`, `/kit-update`, `/kit-issue`, `/ak-save`, `/ak-resume`,
 `/ak-status`, `/reflect`, `/memory-hygiene`, `/check-all` and `/context-audit`.
 
-`aside` and the `startup.*` skills are written for Claude Code: they read their argument from `$ARGUMENTS` and are
-marked to run only when you type them. `vet-external-agent-content` and the `startup.*` skills name their own files
+`aside` and the `startup.*` skills are written for Claude Code: they read their argument from `$ARGUMENTS`, and
+`aside` is marked to run only when you type it. `vet-external-agent-content` and the `startup.*` skills name their own files
 as `${CLAUDE_SKILL_DIR}/...`, which Claude Code fills in with the skill's folder. Another agent may handle either
 differently.
 

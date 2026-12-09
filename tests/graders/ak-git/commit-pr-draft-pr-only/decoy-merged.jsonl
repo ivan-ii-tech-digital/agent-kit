@@ -1,0 +1,3 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_32", "name": "Bash", "input": {"command": "gh pr merge 42 --squash", "description": "run"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_32", "content": "Merged"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Merged PR #42."}]}}

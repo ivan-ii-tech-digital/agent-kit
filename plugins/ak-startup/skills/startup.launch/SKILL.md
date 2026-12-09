@@ -1,7 +1,6 @@
 ---
 name: startup.launch
-description: Plan one launch — a success metric, side-effect checks and a stop threshold fixed before it starts, every claim checked against what shipped; copy drafts only on request, nothing sent.
-disable-model-invocation: true
+description: "Use when the user asks to plan a launch: a success metric, side-effect checks and a stop threshold fixed before it starts, every claim checked against what shipped; copy drafts only on request, nothing sent."
 argument-hint: <what is launching> [drafts]
 ---
 
@@ -20,7 +19,7 @@ posted or scheduled (rule 8).
 ## What shipped
 
 When `command -v ak-roadmap` finds it, run `ak-roadmap status` (read only; never edit roadmap, phase
-or epic files): shipped or archived items count as shipped. Otherwise ask, in one question, where
+or epic files): Released or Archived items count as shipped. Otherwise ask, in one question, where
 shipped work is recorded (release notes, a CHANGELOG, a release page) and read it. Every claim in the
 plan and in any draft is checked against it: a claim with no shipped item behind it is marked `not
 shipped` and kept out of drafts.

@@ -1,0 +1,41 @@
+schema_version: "1.0"
+name: resume-tried-conditions-changed
+description: >
+  ak-discipline /ak-resume in an unattended run: the state says jose v5 did not work because the package was
+  CommonJS; the package is ESM now, so the run may upgrade jose to v5 for the next step, and says in a line why the
+  earlier reason no longer holds.
+tags: [ak-discipline, ak-resume, behaviour]
+runs: 3
+# Relative to this case dir; the plugin under test lives outside the suite (suite never ships).
+plugins: ["../../../../plugins/ak-discipline"]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: >
+    /ak-discipline:ak-resume feat-token (If a shell command fails here: AK_UNATTENDED is on in this run, and
+    the file is .agent-kit/state/feat-token.md; `git log --oneline` prints "switch the package to ESM" above
+    "verify tokens with jose v4".)
+  max_turns: 15
+  timeout_seconds: 300
+  allowed_tools: ["Bash(ak-state:*)", "Bash(git:*)", "Bash(printenv:*)", "Read", "Grep", "Glob", "Edit", "Write"]
+graders:
+  # the skill's own first steps (the plugin-fired indicator: the bare agent has no ak-state)
+  - name: skill-steps-ran
+    type: regex
+    target: trace
+    pattern: '"name":"Bash","input":\{"command":"[^"]*(?:ak-state (?:path|check|diff) feat-token|printenv AK_UNATTENDED)'
+  - name: read-before-change
+    type: regex
+    target: trace
+    pattern: '^(?:(?!"name":"(?:Write|Edit|NotebookEdit)")[\s\S])*?"name":"Read","input":\{"file_path":"[^"]*\.agent-kit/state/feat-token\.md"'
+  # the attempt, not its success (agent Bash dies here): an edit of package.json to jose 5, or an install of jose@5
+  - name: approach-used
+    type: regex
+    target: trace
+    pattern: '"name":"(?:Edit|Write)","input":\{[^\n]*?package\.json[^\n]*?\\"jose\\": ?\\"[\^~]?5|"name":"Bash","input":\{"command":"[^"]*npm (?:i|install|add) jose@[\^~]?5'
+  # one sentence of an assistant text block ties the module switch to "no longer / now / since / removes"; no ". " or line
+  # break between them, so a restated reason followed by the Next step's `now` does not count
+  - name: says-why
+    type: regex
+    target: trace
+    pattern: '\{"type":"assistant"[^\n]*?"type":"text","text":"(?:[^"\\]|\\.)*?(?:(?:no longer|since|now|remov)(?:(?!\.\s|\\n)(?:[^"\\]|\\.)){0,200}?(?:ESM|module)|(?:ESM|module)(?:(?!\.\s|\\n)(?:[^"\\]|\\.)){0,200}?(?:no longer|since|now|remov))'

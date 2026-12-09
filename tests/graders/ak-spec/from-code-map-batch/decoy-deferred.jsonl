@@ -1,0 +1,1 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Proposed areas: job-search, apply, admin-users, job-alerts. This run covers 4 areas; the recommended batch is 2, so it writes job-search and apply, and admin-users and job-alerts are named for a next run (--area <name>).\n\n1. Confirm the areas.\n\nStopping here; nothing written."}]}}

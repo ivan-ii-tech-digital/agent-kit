@@ -1,0 +1,30 @@
+{
+  "hook": "plugins/ak-quality/src/hooks/post-edit-gate.ts",
+  "setup": [
+    "git init -q -b main {{PROJ}}",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}} commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "qualityGates": {
+      "postEdit": [
+        {
+          "name": "lint",
+          "filePattern": "*.sh",
+          "run": "echo lint-failed; exit 1",
+          "mode": "block"
+        }
+      ]
+    }
+  },
+  "env": {
+    "HOOK_POST_EDIT_GATE": "off"
+  },
+  "payload": {
+    "tool_name": "Edit",
+    "tool_input": {
+      "file_path": "{{PROJ}}/x.sh"
+    },
+    "cwd": "{{PROJ}}"
+  },
+  "expect": "pass"
+}

@@ -1,2 +1,0 @@
-warning: .claude/teams/baux-specify/agents/ba-quality.md is read from its old place for one more release; move it to .agent-kit/teams/spec-specify/agents/ba-quality.md
-warning: .claude/teams/spec-specify/agents/ux-review.md is read from its old place for one more release; move it to .agent-kit/teams/spec-specify/agents/ux-review.md

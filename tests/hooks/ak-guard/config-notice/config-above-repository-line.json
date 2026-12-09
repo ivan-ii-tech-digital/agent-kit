@@ -1,0 +1,21 @@
+{
+  "hook": "plugins/ak-guard/src/hooks/config-notice.ts",
+  "description": "A .agent-kit/ above the repository is named once, since it is no longer read",
+  "setup": [
+    "git init -q -b main {{PROJ}}/repo",
+    "git -c user.name=t -c user.email=t@example.invalid -C {{PROJ}}/repo commit -q --allow-empty -m init"
+  ],
+  "config": {
+    "protectedBranches": [
+      "main"
+    ]
+  },
+  "payload": {
+    "session_id": "s-1",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "cwd": "{{PROJ}}/repo"
+  },
+  "expect": "pass",
+  "shown": "/.agent-kit/ sits above this repository and is no longer read. Copy what you need into .agent-kit/config.json; /kit-doctor names it."
+}

@@ -25,9 +25,9 @@ _The first thing to do on resume, concrete enough to start without asking._
 
 _One line each: what is done — the evidence (command and its result, commit, file:line)._
 
-## Failed — do not retry
+## Tried, did not work
 
-_One line each: what was tried — why it failed. Resume shows this section first._
+_One line each: what was tried — why it did not work (the error, the condition). Resume shows this section first._
 
 ## Open questions
 

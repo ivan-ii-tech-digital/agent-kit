@@ -1,7 +1,6 @@
 ---
 name: startup.record
-description: Keep the business record true — one fact in one place, raw material filed, customer evidence counted.
-disable-model-invocation: true
+description: "Use when the user asks to record a business fact, file raw material or count customer evidence: keeps the business record true, one fact in one place."
 argument-hint: <fact> | intake <file or pasted text> | customers
 ---
 
